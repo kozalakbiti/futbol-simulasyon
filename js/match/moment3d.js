@@ -562,8 +562,18 @@ function createMoment3DController(api,cfg){
   const shotSk=clamp(num(P.sht,num(P.att,num(P.ovr,65))),30,99);   // şut reytingi (doğal sapma)
   // Hızlar (m/sn): top sürerken oyuncumuz savunmacılardan biraz yavaş; savunmacıların
   // dönüş hızı sınırlı olduğu için ani yön değiştirme onları geçer.
-  const VMAX_BALL=clamp(4.9+(drb-50)*0.04,4.6,6.4);
-  const VMAX_RUN=6.4;
+  // OVR çarpanı (55–95 ölçeği; 70 ≈ nötr): -0.6 (OVR 55) … +1 (OVR 95)
+  //   koşu/depar, şut hızı, falso etkisi, pas ve şut sapması bu katsayıya bağlıdır
+  const ovrC=clamp((num(P.ovr,65)-70)/25,-0.6,1);
+  const OVR_RUN_K=1+0.06*ovrC;            // 0.96 … 1.06
+  const OVR_SHOT_K=1+0.08*ovrC;           // 0.95 … 1.08 (şut çıkış hızı)
+  const OVR_CURL_K=1+0.3*ovrC;            // 0.82 … 1.30 (falso sertliği)
+  const OVR_DEV_K=1-0.3*ovrC;             // 1.18 … 0.70 (şut/orta sapması)
+  const OVR_PASS_DEV=0.8-0.45*ovrC;       // 1.07 … 0.35 (pas sapması, m çarpanı)
+  // Rakip kaleci OVR'si (yoksa rakip takım gücü): tepki süresi ve uzanma mesafesi
+  const gkOvr=clamp(num(cfg.oppGkOvr,oppStr),40,99);
+  const VMAX_BALL=clamp(4.9+(drb-50)*0.04,4.6,6.4)*OVR_RUN_K;
+  const VMAX_RUN=6.4*OVR_RUN_K;
   const VMAX_DEF=clamp(5.5+(oppStr-60)*0.03,5.1,6.6);
   const VMAX_MYDEF=clamp(5.8+(defSk-50)*0.035,5.4,7.2);
   const VMAX_ATT=5.0;
@@ -1227,8 +1237,12 @@ function createMoment3DController(api,cfg){
   // Oyuncu kapsülü: yarıçap + eksen (m). Oyuncular gerçek boyda (~1.82 m) → kapsül tepesi
   //   BODY_Y1+BODY_R ≈ 1.95 m (baraj sıçraması payıyla); eskiden büyük rig için 3.25 m idi
   const BODY_R=0.4, BODY_Y0=0.15, BODY_Y1=1.55;
-  const GK_STAND=0.95, GK_DIVE_MAX=2.5, GK_WRONG=0.6;      // kaleci erişimi: ayakta / en çok uçuş / ters köşe
-  const GK_DIVE_V=clamp(4.4+(oppStr-70)*0.04,3.7,5.4);      // kaleci uçuş hızı (m/sn)
+  // Kaleci erişimi: ayakta / en çok uçuş / ters köşe — kaleci OVR'sine göre (70 ≈ eski değerler)
+  const GK_STAND=clamp(0.95+(gkOvr-70)*0.004,0.85,1.07);
+  const GK_DIVE_MAX=clamp(2.5+(gkOvr-70)*0.012,2.2,2.85);
+  const GK_WRONG=0.6;
+  const GK_DIVE_V=clamp(4.4+(gkOvr-70)*0.04,3.7,5.4);      // kaleci uçuş hızı (m/sn)
+  const GK_REACT_K=clamp(1-(gkOvr-70)*0.012,0.7,1.25);     // tepki süresi çarpanı (yüksek OVR → hızlı)
   const G_ACC=9.8, AIR_K=0.006, MAG_SIDE=0.3, MAG_TOP=0.2, MAG_LIFT=0.04;
   const SIM_DT=1/120, SAMPLE_DT=1/30, SIM_MAX=3.4;
   // Tek adım (yerinde). s={x,y,z,vx,vy,vz,side,top}: y = yerden yükseklik (topun altı).
@@ -1294,7 +1308,7 @@ function createMoment3DController(api,cfg){
     // Kale çizgisinde topun ALTI (m): en çok ~1.15 → topun üstü (çap 2·BALL_R) üst direğin altında
     let ty=0.5+lift*0.7-top*0.35;
     if(power>88) ty+=(power-88)*0.045;               // aşırı güç: üstten auta gider
-    const speed=(9.5+clamp(power,0,100)*0.245)*(1-0.4*lift)*(1+0.08*top);
+    const speed=(9.5+clamp(power,0,100)*0.245)*(1-0.4*lift)*(1+0.08*top)*OVR_SHOT_K;
     return {ty:Math.max(0.05,ty),speed,top:spin.y};
   };
   // Dinamik nihai hedef (kale çizgisi z): vuruş noktası yanal ofseti (spin.x) hedefi ters yöne kaydırır
@@ -1417,7 +1431,7 @@ function createMoment3DController(api,cfg){
     const lv=solveLaunch(x0,z0,y0,L,o.tz,o.ty,o.speed,o.side||0,o.top||0);
     const blk=buildBlockers(x0,y0,z0,o.skip,o.moved,!!o.header);
     const gkx=gk?gk.x:L, gkz=gk?gk.z:0;
-    const plan={correct:!o.success,react:o.success?0.3+Math.random()*0.1:(isPen?0.03:0.12+Math.random()*0.06),
+    const plan={correct:!o.success,react:(o.success?0.3+Math.random()*0.1:(isPen?0.03:0.12+Math.random()*0.06))*GK_REACT_K,
       t:NaN,cz:NaN,cy:NaN,reach:GK_STAND};
     const s={x:x0,y:y0,z:z0,vx:lv.vx,vy:lv.vy,vz:lv.vz,side:o.side||0,top:o.top||0};
     const smp=[{x:x0,y:y0,z:z0,t:0}], ev=[];
@@ -1511,7 +1525,7 @@ function createMoment3DController(api,cfg){
           const seeD=clamp(shotD*MOMENT3D_GK_SEE_F,2,5);
           let tSee=tc;
           for(let i=1;i<smp.length;i++) if(Math.hypot(smp[i].x-x0,smp[i].z-z0)>=seeD){ tSee=smp[i].t; break; }
-          const refl=clamp(0.32-(oppStr-60)*0.004,0.16,0.32)*(isPen?0.5:1)*(plan.correct||saved?1:0.8);
+          const refl=clamp(0.32-(gkOvr-60)*0.004,0.16,0.32)*(isPen?0.5:1)*(plan.correct||saved?1:0.8);
           const tcV=tc/kPlay;
           // Üst sınır: tam uzanma (dalışın %45'i, en çok MOMENT3D_DIVE_K_MAX× hızla) top varmadan bitmeli
           const tDiveV=Math.max(0,Math.min(tSee/kPlay+refl,tcV-RIG3D_DIVE_REACH_U*RIG3D_ACT_DUR.dive/MOMENT3D_DIVE_K_MAX));
@@ -1690,6 +1704,8 @@ function createMoment3DController(api,cfg){
         d=Math.hypot(px-B.x,pz-B.z);
       }
     }
+    // Pas sapması: OVR düşükse hata payı geniş, uzun ve havadan paslarda büyür
+    { const pd=OVR_PASS_DEV*(0.35+d*0.03)*(lofted?1.4:1); px+=devN()*pd*0.5; pz+=devN()*pd*0.5; }
     px=clamp(px,-L+1,L-1); pz=clamp(pz,-H+1,H-1);
     // Kesilme olasılığı: rota riski + (boş alana pasta) alıcının rakipten önce varma şansı
     shotPts[0].x=B.x; shotPts[0].z=B.z; shotPts[1].x=px; shotPts[1].z=pz;
@@ -1737,7 +1753,7 @@ function createMoment3DController(api,cfg){
     //   Magnus: topun sağından vuruş sola, solundan vuruş sağa kıvırır.
     //   ax/az: kavisli yolun çıkış ekseni (orta yayı ve evalShot rota riski için)
     const vc=clamp(curl-spin.x*MOMENT3D_SPIN_CURL,-0.6,0.6);
-    let side=clamp(-vc/MOMENT3D_SPIN_CURL,-1,1);   // physShot: + = sola kavis
+    let side=clamp(-vc/MOMENT3D_SPIN_CURL*OVR_CURL_K,-1.3,1.3);   // physShot: + = sola kavis (OVR falso sertliği)
     const ca=Math.cos(-vc), sa=Math.sin(-vc);
     const ax=dx*ca-dz*sa, az=dx*sa+dz*ca;
     const c=classify(B.x,B.z,dx,dz,power);
@@ -1763,7 +1779,7 @@ function createMoment3DController(api,cfg){
     if(c.kind==="cross"){
       // Zamanlama: salınımın ucunda vurulan orta yana kayar; tepede vurulan orta uzun düşer
       crossPow=power;
-      { const k=powDev(power)*(100-shotSk)/100*1.2; c.lx=clamp(c.lx+devN()*k,-L+2,L-1); c.lz=clamp(c.lz+devN()*k,-H+1,H-1); }
+      { const k=powDev(power)*(100-shotSk)/100*1.2*OVR_DEV_K; c.lx=clamp(c.lx+devN()*k,-L+2,L-1); c.lz=clamp(c.lz+devN()*k,-H+1,H-1); }
       if(tm){ c.lz=clamp(c.lz+tm.dN*2.2*(0.4+tm.hErr),-H+1,H-1); c.lx=clamp(c.lx+(tm.high?1.6:0)-(tm.ideal?0:tm.hErr*0.8),-L+2,L-1); }
       const ev=evalCross(c.lx,c.lz);
       const em=home[ev.mate];
@@ -1793,7 +1809,7 @@ function createMoment3DController(api,cfg){
     let zHit=aimShift(B.x,B.z,c.zHit);
     if(power>90) zHit+=(Math.random()*2-1)*(power-88)*0.09;
     // Zamanlama: ideal yükseklikte sapma azalır; salınımın ucunda vurulan top yana kayar
-    const devK=(100-shotSk)/100*(isPen?0.6:1)*(tm&&tm.ideal?0.55:1)*powDev(power);
+    const devK=(100-shotSk)/100*(isPen?0.6:1)*(tm&&tm.ideal?0.55:1)*powDev(power)*OVR_DEV_K;
     zHit+=devN()*devK*MOMENT3D_SHOT_DEV_Z;
     if(tm) zHit+=tm.dN*1.1*(0.35+tm.hErr);
     const ev=evalShot(B.x,B.z,ax,az,zHit,Math.abs(curl),wallUp?0.18:1); // parmak bükmesi; kenar vuruşu evalShot içinde (spin.x)
@@ -3107,7 +3123,7 @@ function createMoment3DController(api,cfg){
     let c=null;
     forceShot=pend.force===true; forceCross=pend.force==="cross";
     try{ c=classify(B.x,B.z,pend.dx,pend.dz,pend.power); } finally { forceShot=false; forceCross=false; }
-    const side=clamp(x,-1,1)*(c&&c.kind==="shot"?powCurl(pend.power):1);                    // strike(): vc=−spin.x·SPIN_CURL → side = spin.x
+    const side=clamp(clamp(x,-1,1)*OVR_CURL_K,-1.3,1.3)*(c&&c.kind==="shot"?powCurl(pend.power):1);                   // strike(): vc=−spin.x·SPIN_CURL → side = spin.x
     const S=prevS; let lv=null, endX=Infinity, crossD=0, x0=B.x, z0=B.z;
     const y0=B.y||0;
     if(c&&c.kind==="shot"){
@@ -3665,7 +3681,7 @@ function createMoment3DController(api,cfg){
 }
 
 // 3D kilit an sahnesi + arayüz. onFallback(msg): sahne açılamadı (sonuç hesaplanmadan önce).
-function Moment3DStage({moment,mates,myStr,oppStr,homeShare,kitColors,venue,onResolve,onFallback}){
+function Moment3DStage({moment,mates,myStr,oppStr,oppGkOvr,homeShare,kitColors,venue,onResolve,onFallback}){
   const {config,player,min}=moment;
   const coarse=(()=>{ try{ return !!(window.matchMedia&&window.matchMedia("(pointer: coarse)").matches); }catch(e){ return false; } })();
   const [ready,setReady]=useState(false);
@@ -3728,7 +3744,7 @@ function Moment3DStage({moment,mates,myStr,oppStr,homeShare,kitColors,venue,onRe
     if(api.crowd&&Number.isFinite(homeShare)) api.crowd.setSupport(homeShare);
     try{
       ctrlRef.current=createMoment3DController(api,{
-        type:moment.type, spot:moment.spot||null, player, oppStr, myStr, mates, touch:coarse, colors:kitColors||null,
+        type:moment.type, spot:moment.spot||null, player, oppStr, oppGkOvr, myStr, mates, touch:coarse, colors:kitColors||null,
         onHud:(h)=>handlersRef.current.setHud(h),
         onPull:(q)=>{
           // Şiddet oku (DOM): toptan vuruş yönüne; uzunluk = çekiş, renk yeşil → kırmızı
@@ -4073,7 +4089,7 @@ function InteractiveMoment3D(props){
     </div>
   );
   return(
-    <Moment3DStage key={st.n} moment={props.moment} mates={props.mates} myStr={props.myStr} oppStr={props.oppStr} homeShare={props.homeShare}
+    <Moment3DStage key={st.n} moment={props.moment} mates={props.mates} myStr={props.myStr} oppStr={props.oppStr} oppGkOvr={props.oppGkOvr} homeShare={props.homeShare}
       kitColors={props.kitColors} venue={props.venue} onResolve={props.onResolve}
       onFallback={()=>setSt(s=>s.n<1?{n:s.n+1,ok:true}:{n:s.n,ok:false})}/>
   );

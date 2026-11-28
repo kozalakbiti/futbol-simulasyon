@@ -1361,7 +1361,7 @@ const buildEuroSeasonDraw=(season,peg)=>{
     userFix.push(...euroUserLeagueFixtures(tbl,lastLigW),...koFix.filter(f=>f.w/100>lastLigW));
     const lgOf={};tbl.teams.forEach(t=>{lgOf[t.n]=t;});
     kura={comp:c,
-      pots:Array.from({length:EURO_META[c].pots},(_,i)=>tbl.teams.filter(t=>t.pot===i+1).map(t=>({n:t.n,lg:t.lg,me:!!t.me}))),
+      pots:Array.from({length:EURO_META[c].pots},(_,i)=>tbl.teams.filter(t=>t.pot===i+1).map(t=>({n:t.n,lg:t.lg,str:t.str,me:!!t.me}))),
       opps:tbl.matches.filter(m=>m.h===me.n||m.a===me.n).sort((a,b)=>a.md-b.md).map(m=>{const o=m.h===me.n?m.a:m.h;
         return {n:o,lg:lgOf[o].lg,pot:lgOf[o].pot,home:m.h===me.n,md:m.md,month:(tbl.cal.md[m.md-1]||{}).month||""};}),
     };

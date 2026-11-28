@@ -89,34 +89,8 @@ function App(){
   // Taktik maç bonusu hesapla: -7 ile +7 arası etki (rakip eşleşmesi dahil)
   const calcTacticBonus=(tac,oppStr,home,oppStyle=null,matchAmp=0)=>{
     const myS=calcMyStr();
-    const diff=myS-oppStr; // pozitif = biz güçlüyüz, negatif = rakip güçlü
-    let bonus=0;
-    // Hücum Baskısı: güçlü rakibe karşı riskli, zayıfa karşı etkili
-    if(tac.press===2) bonus+=(diff>8?3:diff>0?1:diff>-8?-1:-3);
-    else if(tac.press===0) bonus+=(diff<-5?1:-1); // düşük baskı zayıfken dezavantaj
-    // Defans Hattı: ileri hat riskli, geri hat güvenli ama pasif
-    if(tac.defLine===2) bonus+=(diff>5?(home?2:1):(home?-1:-2));
-    else if(tac.defLine===0) bonus+=(diff<-5?(home?1:2):(home?-1:0));
-    // Oyun Stili: kısa pas güçlüyken işe yarar, uzun top zayıfken çare
-    if(tac.style===0) bonus+=(diff>0?2:-1);
-    else if(tac.style===2) bonus+=(diff<0?1:-2);
-    // Kanat kullanımı: etkili ama defans açığı
-    if(tac.wing===2) bonus+=(diff>0?2:0);
-    else if(tac.wing===0) bonus+=(diff<0?1:-1);
-    // Rakip sahada baskı: büyük risk
-    if(tac.pressZone===2) bonus+=(diff>10?2:diff>0?0:diff>-10?-2:-4);
-    // tog0: Hızlı Kontra — güçlü rakibe karşı etkili, zayıfa karşı anlamsız
-    if(tac.tog0) bonus+=(diff<-5?3:diff<0?1:-1);
-    // tog1: Set Press — rakip ne kadar güçlüyse o kadar etkili
-    if(tac.tog1) bonus+=(diff<0?2:1);
-    // tog2: Geri Çekil — deplasmanda güçlü rakibe karşı işe yarar
-    if(tac.tog2) bonus+=(!home&&diff<0?2:home&&diff>0?-2:0);
-    // tog3: Oyunu Yavaşlat — güçlü rakibi frenleme, ama zayıfa karşı olumsuz
-    if(tac.tog3) bonus+=(diff<-5?2:diff<0?1:diff>5?-2:-1);
-    // tog4: İki Kanat — hücum güçlüyse çok etkili, değilse riskli
-    if(tac.tog4) bonus+=(diff>8?3:diff>0?1:-2);
-    // tog5: Orta Sahaya Baskı — dengeli etki
-    if(tac.tog5) bonus+=(diff>0?1:0);
+    // Her seçeneğin artısı/eksisi olan ortak model (js/pages/formasyon.js → calcTacticBreakdown)
+    let bonus=calcTacticBreakdown(tac,myS,oppStr,home).total;
     // Rakip analizi: taktiğin rakibin gerçek oyun kimliğine uyumu (±3)
     if(oppStyle) bonus+=calcStyleMatch(tac,oppStyle,matchAmp);
     // Sürpriz değişkenliği: aynı taktik her maç aynı sonucu vermesin
@@ -4826,7 +4800,7 @@ function App(){
       {/* ── KURA ÇEKİMİ MODALI ── */}
       {kuraModal&&kuraModal.comp&&(()=>{
         const km=EURO_META[kuraModal.comp]||EURO_META.CL;
-        const rgbK=km.rgb, colK=km.color;
+        const rgbK=km.rgb, colK=km.color, kLight=isLightTheme();
         return(
         <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,.96)",zIndex:600,overflowY:"auto",WebkitOverflowScrolling:"touch"}}>
           <div style={{minHeight:"100%",display:"flex",alignItems:"flex-start",justifyContent:"center",padding:"20px 12px 40px"}}>
@@ -4853,10 +4827,14 @@ function App(){
             <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6}}>
               {(kuraModal.pots||[]).map((p,pi)=>(
                 <div key={pi} style={{border:`1px solid rgba(${rgbK},.18)`,borderRadius:8,overflow:"hidden"}}>
-                  <div style={{padding:"3px 7px",background:`rgba(${rgbK},.1)`,fontSize:".44rem",fontWeight:800,color:colK}}>TORBA {pi+1}</div>
+                  <div style={{padding:"3px 7px",background:`rgba(${rgbK},${kLight?.2:.1})`,fontSize:".44rem",fontWeight:800,color:kLight?C.wh:colK}}>TORBA {pi+1}</div>
                   {p.map((t,ti)=>(
-                    <div key={ti} style={{padding:"2px 7px",fontSize:".46rem",color:t.me?colK:"rgba(240,244,255,.8)",fontWeight:t.me?800:400,
-                      overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{t.me?"▶ ":""}{t.n}</div>
+                    <div key={ti} style={{display:"flex",alignItems:"center",gap:4,padding:"2px 7px",fontSize:".46rem",
+                      color:t.me?(kLight?C.wh:colK):(kLight?C.wh:"rgba(240,244,255,.8)"),fontWeight:t.me?800:(kLight?600:400),
+                      background:t.me&&kLight?`rgba(${rgbK},.22)`:"transparent"}}>
+                      <span style={{flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{t.me?"▶ ":""}{t.n}</span>
+                      {t.str!=null&&<span style={{flexShrink:0,fontWeight:700,color:kLight?C.dim:"rgba(240,244,255,.55)"}}>{Math.round(t.str)}</span>}
+                    </div>
                   ))}
                 </div>
               ))}

@@ -35,7 +35,8 @@ function calcYouthPlayerVal(player){
   return Math.max(0.05, Math.min(0.95, Math.round(val*100)/100));
 }
 
-function PlayerCard({player}){
+function PlayerCard({player,chance}){
+  const ch=chance??player.ch;
   const pc=posC(player.pos);
   const gc=player.ovr>=90?"#ff5050":player.ovr>=80?"#ffd060":player.ovr>=70?"#b0bec5":player.ovr>=60?"#cd7f32":"#e8975a";
   const stColors={contracted:C.red2,expiring:C.gd,listed:C.ac2,free:C.grn2};
@@ -80,7 +81,7 @@ function PlayerCard({player}){
           <div style={{fontSize:".58rem",color:C.dim,marginBottom:6}}>{player.club} · {player.lg}</div>
           {/* Stats row */}
           <div style={{display:"flex",gap:8}}>
-            {[["POT",player.pot,C.pur2],["YAŞ",player.age,C.wh],["DEĞER",player.st==="free"?calcFreePlayerVal(player)+"M€":calcEffectiveVal(player)+"M€",player.st==="free"?C.grn2:C.gd],["ŞANS",player.ch+"%",player.ch>=70?C.grn2:player.ch>=40?C.gd:C.red2]].map(([l,v,c])=>(
+            {[["POT",player.pot,C.pur2],["YAŞ",player.age,C.wh],["DEĞER",player.st==="free"?calcFreePlayerVal(player)+"M€":calcEffectiveVal(player)+"M€",player.st==="free"?C.grn2:C.gd],["ŞANS",ch+"%",ch>=70?C.grn2:ch>=45?C.gd:C.red2]].map(([l,v,c])=>(
               <div key={l} style={{textAlign:"center"}}>
                 <div style={{fontSize:".38rem",color:C.dim,letterSpacing:.8,marginBottom:1}}>{l}</div>
                 <div style={{fontSize:".62rem",fontWeight:700,color:c}}>{v}</div>
@@ -210,18 +211,36 @@ function calcAcceptProb({player, repPts=30, league="1. Lig", offer=0, salOffer=0
   return Math.max(3, Math.min(93, raw));
 }
 
+// ── Müzakere ekranının açılış teklifi (bonservis %85, maaş %85, 2 yıl) ──
+// Transfer listesindeki ŞNS ve müzakere ekranının ilk "Kabul Olasılığı" bu teklifle hesaplanır.
+function calcOpeningTerms(player){
+  const isFree=player.st==="free";
+  const rawVal=isFree?calcFreePlayerVal(player):(player.val||10);
+  const pot=player.pot||player.ovr||70;
+  const gap=Math.max(0,pot-(player.ovr||70));
+  const age=player.age||28;
+  const agePosFactor=age<=20?1.0:age<=23?0.85:age<=26?0.60:age<=29?0.25:0;
+  const potValMult=isFree?1:(1+(gap>=20?1.5:gap>=15?1.0:gap>=10?0.6:gap>=5?0.25:0)*agePosFactor);
+  const effectiveVal=Math.round(rawVal*potValMult*10)/10;
+  return {
+    effectiveVal,
+    offer:isFree?0:Math.round((effectiveVal||10)*0.85),
+    salOffer:player.sal>0?Math.round(calcEffectiveSal(player)*0.85):30,
+    ctOffer:2,
+  };
+}
+// Açılış teklifine göre kabul olasılığı (liste ŞNS = müzakere ekranının ilk değeri)
+function calcOpeningChance(player,repPts=30,league="1. Lig"){
+  const t=calcOpeningTerms(player);
+  return calcAcceptProb({player,repPts,league,offer:t.offer,salOffer:t.salOffer,ctOffer:t.ctOffer,round:1,mood:50});
+}
+
 function OfferPage({player,onBack,onSuccess,onOfferSent=()=>{},onOfferFailed=()=>{},rep,league}){
   const isFree=player.st==="free";
-  // Yüksek potansiyelli gençler için piyasa değerini yukarı ayarla (calcAcceptProb ile tutarlı)
-  const _rawVal=isFree?calcFreePlayerVal(player):(player.val||10);
-  const _pot=player.pot||player.ovr||70;
-  const _gap=Math.max(0,_pot-(player.ovr||70));
-  const _age=player.age||28;
-  const _agePosFactor=_age<=20?1.0:_age<=23?0.85:_age<=26?0.60:_age<=29?0.25:0;
-  const _potValMult=isFree?1:(1+(_gap>=20?1.5:_gap>=15?1.0:_gap>=10?0.6:_gap>=5?0.25:0)*_agePosFactor);
-  const effectiveVal=Math.round(_rawVal*_potValMult*10)/10;
-  // Potansiyel bazlı maaş başlangıç teklifi
-  const initSalOffer=player.sal>0?Math.round(calcEffectiveSal(player)*0.85):30;
+  // Açılış şartları — transfer listesindeki ŞNS ile aynı kaynak
+  const _open=calcOpeningTerms(player);
+  const effectiveVal=_open.effectiveVal;
+  const initSalOffer=_open.salOffer;
   const repPts=rep?rep.pts:30;
   const isLowTier=(league==="1. Lig");
 
@@ -234,11 +253,11 @@ function OfferPage({player,onBack,onSuccess,onOfferSent=()=>{},onOfferFailed=()=
     // Yıldız oyuncular (88+): güçlü ve iddialı temsilciler
     if(player.ovr>=88){
       return pick([
-        {name:"Jorge Mendes",       style:"sert",      emoji:"💼",desc:"Dünyanın en güçlü futbol ajansı sahibi"},
-        {name:"Mino Raiola Jr.",    style:"sert",      emoji:"😤",desc:"Acımasız müzakerelerin efsanevi temsilcisi"},
-        {name:"Pini Zahavi",        style:"pazarlikci",emoji:"🦅",desc:"Devasa transferlerin arkasındaki isim"},
-        {name:"Jonathan Barnett",   style:"sert",      emoji:"🗡️",desc:"Yıldız oyuncuların güvenilmez temsilcisi"},
-        {name:"Freddie Shepherd",   style:"pazarlikci",emoji:"🧠",desc:"Stratejik hamleler yapan veteran ajan"},
+        {name:"Duarte Valmonte",    style:"sert",      emoji:"💼",desc:"Dünyanın en güçlü futbol ajansı sahibi"},
+        {name:"Nino Ravelli",       style:"sert",      emoji:"😤",desc:"Acımasız müzakerelerin efsanevi temsilcisi"},
+        {name:"Eliav Zoran",        style:"pazarlikci",emoji:"🦅",desc:"Devasa transferlerin arkasındaki isim"},
+        {name:"Jonas Brackwell",    style:"sert",      emoji:"🗡️",desc:"Yıldız oyuncuların güvenilmez temsilcisi"},
+        {name:"Freddie Sheridan",   style:"pazarlikci",emoji:"🧠",desc:"Stratejik hamleler yapan veteran ajan"},
       ]);
     }
     // Genç yetenekler (≤22)
@@ -254,9 +273,9 @@ function OfferPage({player,onBack,onSuccess,onOfferSent=()=>{},onOfferFailed=()=
     // Serbest oyuncular
     if(player.st==="free"){
       return pick([
-        {name:"Marco Silva",        style:"esnek",     emoji:"🤝",desc:"Serbest oyuncular konusunda uzman"},
+        {name:"Marco Sillavo",      style:"esnek",     emoji:"🤝",desc:"Serbest oyuncular konusunda uzman"},
         {name:"Raúl Gómez",         style:"esnek",     emoji:"🕊️",desc:"Hızlı ve sorunsuz geçişler için"},
-        {name:"Emeka Okafor",       style:"esnek",     emoji:"🌍",desc:"Uluslararası serbest transferlerde otorite"},
+        {name:"Emeka Okonjo",       style:"esnek",     emoji:"🌍",desc:"Uluslararası serbest transferlerde otorite"},
         {name:"Sven Lindqvist",     style:"pazarlikci",emoji:"📋",desc:"İskandinav ajanlık ekolünün temsilcisi"},
       ]);
     }
@@ -264,7 +283,7 @@ function OfferPage({player,onBack,onSuccess,onOfferSent=()=>{},onOfferFailed=()=
     if(player.st==="listed"||player.st==="expiring0"){
       return pick([
         {name:"José Pereira",       style:"aceleci",   emoji:"⚡",desc:"Kulübün baskısıyla hızlı anlaşma arıyor"},
-        {name:"Ivan Drago",         style:"aceleci",   emoji:"🔥",desc:"Son dakika uzmanı, basın baskısı ustası"},
+        {name:"Ivo Dragunov",       style:"aceleci",   emoji:"🔥",desc:"Son dakika uzmanı, basın baskısı ustası"},
         {name:"Gaël Beaumont",      style:"aceleci",   emoji:"⏩",desc:"Transfer penceresinin kapanmadan önce işi bitirir"},
       ]);
     }
@@ -289,7 +308,7 @@ function OfferPage({player,onBack,onSuccess,onOfferSent=()=>{},onOfferFailed=()=
     }
     if(pos==="FW"||pos==="CAM"){
       return pick([
-        {name:"Rodrigo Mendes",     style:"umutlu",    emoji:"⚽",desc:"Forvet ve yaratıcı oyuncuların sözcüsü"},
+        {name:"Rodrigo Menard",     style:"umutlu",    emoji:"⚽",desc:"Forvet ve yaratıcı oyuncuların sözcüsü"},
         {name:"Bülent Karahan",     style:"sert",      emoji:"🎯",desc:"Golcülerin piyasa değerini iyi bilir"},
         {name:"Artem Shevchenko",   style:"pazarlikci",emoji:"💡",desc:"Ofansif oyuncuları için stratejik hamle ustası"},
       ]);
@@ -312,9 +331,9 @@ function OfferPage({player,onBack,onSuccess,onOfferSent=()=>{},onOfferFailed=()=
   })();
 
   // ── STATE ──
-  const [offer,setOffer]=useState(isFree?0:Math.round((effectiveVal||10)*0.85));
+  const [offer,setOffer]=useState(_open.offer);
   const [salOffer,setSalOffer]=useState(initSalOffer);
-  const [ctOffer,setCtOffer]=useState(2); // sözleşme yılı
+  const [ctOffer,setCtOffer]=useState(_open.ctOffer); // sözleşme yılı
   const [minOffer,setMinOffer]=useState(0);   // önceki turda gönderilen min bonservis
   const [minSal,setMinSal]=useState(0);       // önceki turda gönderilen min maaş
   const [stage,setStage]=useState("form"); // form | thinking | result | timeline
@@ -645,14 +664,14 @@ function OfferPage({player,onBack,onSuccess,onOfferSent=()=>{},onOfferFailed=()=
       <div style={{flex:1,overflowY:"auto",padding:"10px 12px 20px"}}>
         {/* Profile tab */}
         {tab==="profile"&&<>
-          <PlayerCard player={player}/>
+          <PlayerCard player={player} chance={p}/>
           <AgentCard/>
           <div style={{padding:"10px 12px",background:C.card,border:`1px solid rgba(77,166,255,0.22)`,borderRadius:8}}>
             <div style={{fontSize:".48rem",color:C.dmr,textTransform:"uppercase",letterSpacing:1.5,marginBottom:8}}>Oyuncu İstekleri</div>
             {[
               ["Öncelikli İstek", playerPriority==="sal"?"Yüksek maaş":playerPriority==="fee"?"Piyasa değeri":  "Uzun sözleşme", C.gd],
               ["Kulüp Tercihi", isLowTier&&player.ovr>=78?"Üst lig tercih eder":"Katılmaya açık", isLowTier&&player.ovr>=78?C.red2:C.grn2],
-              ["Transfer Şansı", `%${player.ch}`, player.ch>=70?C.grn2:player.ch>=45?C.gd:C.red2],
+              ["Transfer Şansı", `%${p}`, pColor],
             ].map(([l,v,c])=>(
               <div key={l} style={{display:"flex",justifyContent:"space-between",padding:"4px 0",
                 borderBottom:`1px solid rgba(77,166,255,0.1)`,fontSize:".58rem"}}>
@@ -668,7 +687,7 @@ function OfferPage({player,onBack,onSuccess,onOfferSent=()=>{},onOfferFailed=()=
 
         {/* Offer tab */}
         {tab==="offer"&&<>
-          <PlayerCard player={player}/>
+          <PlayerCard player={player} chance={p}/>
           <AgentCard/>
 
           {/* FORM */}
@@ -1223,12 +1242,9 @@ function PageTransfer({db,onAction,onAddToSquad,addNews,rep,updateRep,league,fin
           const gc=pl.ovr>=90?C.red2:pl.ovr>=80?C.gd:pl.ovr>=70?(isLightTheme()?"#64748b":"#b0bec5"):pl.ovr>=60?(isLightTheme()?"#a16207":"#cd7f32"):C.ora;
           const stColors={contracted:C.red2,expiring:C.gd,listed:C.ac2,free:C.grn2};
           const stLabels={contracted:"SÖZL.",expiring:"BİTİYOR",listed:"LİSTEDE",free:"SERBEST"};
-          // "Adil teklif" senaryosu — teklif ekranıyla tutarlı baz hesap
-          const _ev=calcEffectiveVal(pl);
-          const _fairOffer=pl.st==="free"?0:_ev;
-          const _fairSal=Math.round(calcEffectiveSal(pl)*0.95); // tam beklentiye yakın maaş
-          const plAccept=calcAcceptProb({player:pl,repPts:rep?rep.pts:30,league,offer:_fairOffer,salOffer:_fairSal,ctOffer:3,round:1});
-          const chColor=plAccept>=70?C.grn2:plAccept>=40?C.gd:C.red2;
+          // Müzakere ekranının açılış teklifiyle aynı hesap (ŞNS = ilk "Kabul Olasılığı")
+          const plAccept=calcOpeningChance(pl,rep?rep.pts:30,league);
+          const chColor=plAccept>=70?C.grn2:plAccept>=45?C.gd:C.red2;
           return(
             <div key={pl.id} style={{marginBottom:isOpen?0:6}}>
               {/* Ana kart satırı */}

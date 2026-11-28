@@ -18,62 +18,133 @@ function getPosCompatibility(playerPos,slotPos){
   return (POS_COMPAT_SECONDARY[playerPos]||[]).includes(slotPos)?"secondary":"none";
 }
 
+// ── Taktik etki modeli (sayfa tahmini + maç bonusu ortak kullanır) ──
+// Her seçeneğin bir artısı ve bir eksisi vardır; net etki güç farkına (diff = biz - rakip) ve saha avantajına göre değişir.
+// Değerler "OVR puanı eşdeğeri"dir.
+const TACTIC_TRADEOFFS={
+  press:[
+    {pro:"Kondisyon korunur, arkada boşluk az",con:"Rakibe top ve alan bırakılır"},
+    {pro:"Dengeli baskı",con:"Belirgin bir üstünlük yaratmaz"},
+    {pro:"Daha çok top kazanma",con:"Kondisyon kaybı, arkaya sarkma riski"},
+  ],
+  defLine:[
+    {pro:"Arkaya koşular kapanır",con:"Rakip baskısı kendi sahanda"},
+    {pro:"Dengeli hat",con:"Belirgin bir üstünlük yaratmaz"},
+    {pro:"Kompakt blok, hücuma destek",con:"Arkaya atılan toplara açık, ofsayt riski"},
+  ],
+  style:[
+    {pro:"Topa sahip olma, oyun kontrolü",con:"Top kaybında kontra yeme riski"},
+    {pro:"Esnek oyun",con:"Belirgin bir üstünlük yaratmaz"},
+    {pro:"Kontra ve direkt tehdit",con:"Topa sahip olma düşer, top sık el değiştirir"},
+  ],
+  wing:[
+    {pro:"Merkez kalabalık, savunma sağlam",con:"Oyun genişliği yok, hücum tıkanır"},
+    {pro:"Dengeli genişlik",con:"Belirgin bir üstünlük yaratmaz"},
+    {pro:"Orta ve kanat tehdidi",con:"Bek arkasında boşluk"},
+  ],
+  pressZone:[
+    {pro:"Düşük blok, ceza sahası korunur",con:"Uzun süre baskı altında kalınır"},
+    {pro:"Orta saha mücadelesi",con:"Belirgin bir üstünlük yaratmaz"},
+    {pro:"Rakip yarı alanda top kazanma",con:"Savunma arkası açık, yorgunluk"},
+  ],
+};
+const TACTIC_TOGGLES=[
+  {l:"Hızlı Kontra",      pro:"Güçlü rakibe karşı geçiş tehdidi", con:"Topa sahip olma düşer"},
+  {l:"Set Pres",          pro:"Top kaybı anında geri kazanma",    con:"Kondisyonu hızla tüketir"},
+  {l:"Geri Çekil",        pro:"Deplasmanda güvenli blok",         con:"Hücum gücü azalır"},
+  {l:"Oyunu Yavaşlat",    pro:"Güçlü rakibin ritmini bozar",      con:"Gol arayışı zayıflar"},
+  {l:"İki Kanat",         pro:"Genişlik ve orta sayısı artar",    con:"Merkezde sayısal eksiklik"},
+  {l:"Orta Sahaya Baskı", pro:"Merkez hakimiyeti",                con:"Kanatlar açık kalır"},
+];
+function calcTacticBreakdown(tac,myS,oppStr,home){
+  const t=tac||{}, diff=(myS||0)-(oppStr||0);
+  const press=t.press??1, def=t.defLine??1, sty=t.style??1, wing=t.wing??1, zone=t.pressZone??1;
+  const press_=press===2?(diff>8?2:diff>0?1:diff>-6?-1:-2):press===0?(diff<-5?1:diff>5?-1:0):0;
+  const def_=def===2?(diff>5?(home?2:1):diff<-5?-2:-1):def===0?(diff<-5?(home?1:2):-1):0;
+  const sty_=sty===0?(diff>3?1:diff<-3?-1:0):sty===2?(diff<-5?1:diff>3?-1:0):0;
+  const wing_=wing===2?(diff>5?1:diff<-5?-1:0):wing===0?(diff<0?0:-1):0;
+  const zone_=zone===2?(diff>10?2:diff>3?1:diff>-5?-1:-3):zone===0?(diff<-8?1:diff>0?-1:0):0;
+  // Hat uyumsuzluğu: önde pres + geride hat → hatlar arası boşluk
+  const gap=((press===2||zone===2)&&def===0)||(def===2&&press===0)?-1:0;
+  const tog=[
+    t.tog0?(diff<-5?2:diff<0?1:-1):0,
+    t.tog1?(diff>=0?1:diff>-8?0:-1):0,
+    t.tog2?(!home&&diff<0?1:-1):0,
+    t.tog3?(diff<-5?1:diff>5?-1:0):0,
+    t.tog4?(diff>8?2:diff>0?1:-1):0,
+    t.tog5?(diff>0?1:diff>-6?0:-1):0,
+  ];
+  const togTotal=tog.reduce((a,b)=>a+b,0);
+  const total=press_+def_+sty_+wing_+zone_+gap+togTotal;
+  return {press:press_,defLine:def_,style:sty_,wing:wing_,pressZone:zone_,gap,tog,togTotal,total};
+}
+// Maç tahmini: güç farkı (OVR eşdeğeri) → galibiyet/beraberlik/mağlubiyet yüzdesi
+// Örn. eşit güç evde ≈ %44/%26/%30; 80 vs 92 deplasman ≈ %14/%18/%68
+function calcMatchOdds(effDiff){
+  const e=effDiff||0;
+  const draw=Math.max(0.10,Math.min(0.28,0.28-Math.abs(e)*0.008));
+  const share=1/(1+Math.exp(-e*0.13));
+  let win=Math.round((1-draw)*share*100);
+  win=Math.max(3,Math.min(88,win));
+  const d=Math.round(draw*100);
+  return {win,draw:d,lose:Math.max(2,100-win-d)};
+}
+
 function PageFormasyonTaktik({squad,coaches,formation,setFormation,lineup:startingXI,setLineup:setStartingXI,autoLineup,setAutoLineup,tactic,setTactic,nextFixture,myStr,initialTab="formasyon",onInitialTabUsed=()=>{}}){
   const [tab,setTab]=useState(initialTab==="taktik"?"taktik":"formasyon"); // "formasyon" | "taktik"
   const tacs=[
-    {l:"Hücum Baskısı", key:"press",  opts:["Düşük","Orta","Yüksek"],  desc:["Savunma odaklı, top kaybı riski az","Dengeli baskı","Yüksek baskı, daha fazla top kazanımı ama riskli"]},
-    {l:"Defans Hattı",  key:"defLine",opts:["Geri","Orta","İleri"],    desc:["Kompakt savunma, az boşluk","Dengeli","Yüksek hatlı savunma, hücum desteği ama ofsayt riski"]},
-    {l:"Oyun Stili",   key:"style",  opts:["Kısa Pas","Karma","Uzun Top"],desc:["Topla oynama, OVR yüksekse avantaj","Karma oyun","Direkt oyun, fiziksel baskı"]},
-    {l:"Kanat Kullanımı",key:"wing",  opts:["Az","Normal","Yoğun"],    desc:["Merkez odaklı","Dengeli kanat","Kanat hücumları yoğun, çapraz pas tehdidi"]},
-    {l:"Baskı Alanı",  key:"pressZone",opts:["Kendi Saha","Orta Saha","Rakip Saha"],desc:["Düşük blok, defans ağırlıklı","Orta saha hakimiyeti","Yüksek press, zayıf rakibe karşı etkili"]},
-  ];
+    {l:"Hücum Baskısı", key:"press",  opts:["Düşük","Orta","Yüksek"]},
+    {l:"Defans Hattı",  key:"defLine",opts:["Geri","Orta","İleri"]},
+    {l:"Oyun Stili",   key:"style",  opts:["Kısa Pas","Karma","Uzun Top"]},
+    {l:"Kanat Kullanımı",key:"wing",  opts:["Az","Normal","Yoğun"]},
+    {l:"Baskı Alanı",  key:"pressZone",opts:["Kendi Saha","Orta Saha","Rakip Saha"]},
+  ].map(t=>({...t,desc:TACTIC_TRADEOFFS[t.key].map(o=>`+ ${o.pro} · − ${o.con}`)}));
 
   // ── Dinamik Maç Analizi ────────────────────────────────────
-  const oppStr=nextFixture?nextFixture.str:70;
   const home=nextFixture?nextFixture.home:true;
   const opp=nextFixture?nextFixture.opp:"Rakip";
-  const myS=myStr||74;
-  const strDiff=myS-oppStr;
+  // Rakip gücü: veritabanındaki en iyi 11'in OVR ortalaması (yoksa lig tablosundaki güç)
+  const oppStr=nextFixture?((typeof calcTeamStrFromDB==="function"&&calcTeamStrFromDB(opp))||nextFixture.str||70):70;
+  // Bizim güç: sahadaki ilk 11'in mevki cezası + moral dahil OVR ortalaması (calcMyStr ile aynı kural)
+  const myS=(()=>{
+    const sl=FDATA[formation]||[];let tot=0,cnt=0;
+    (startingXI||[]).forEach((sqIdx,si)=>{
+      const pl=squad[sqIdx], s=sl[si];
+      if(!pl||!s||(pl.injured||0)>0) return;
+      const pen=posPenalty(pl.pos,s.p);
+      const eOvr=pen===-99?Math.max(55,pl.ovr-25):pl.ovr+pen;
+      const moral=pl.moral??75;
+      const mm=moral>=80?1.04:moral>=60?1.0:moral>=40?0.94:0.87;
+      tot+=Math.round(eOvr*mm);cnt++;
+    });
+    return cnt>0?Math.round(tot/cnt):(myStr||74);
+  })();
 
   // Taktik bileşenleri hesapla
   const pressVal=tactic.press??1;
   const defVal=tactic.defLine??1;
-  const styleVal=tactic.style??0;
   const wingVal=tactic.wing??1;
   const zoneVal=tactic.pressZone??1;
 
-  // Detaylı etki hesaplama
-  const pressEffect=pressVal===2?(oppStr<70?+3:-2):pressVal===0?-1:0;
-  const defEffect=defVal===2?(home?+2:-2):defVal===0?(home?-1:+1):0;
-  const styleEffect=styleVal===0?+1:styleVal===2?-1:0;
-  const wingEffect=wingVal===2?+2:wingVal===0?-1:0;
-  const zoneEffect=zoneVal===2?(oppStr<72?+2:-3):zoneVal===0?-1:0;
-  const tacticTotal=Math.max(-4,Math.min(6,pressEffect+defEffect+styleEffect+wingEffect+zoneEffect));
+  // Detaylı etki hesaplama (artı/eksi dengeli ortak model)
+  const brk=calcTacticBreakdown(tactic,myS,oppStr,home);
+  const pressEffect=brk.press, defEffect=brk.defLine, styleEffect=brk.style, wingEffect=brk.wing, zoneEffect=brk.pressZone;
+  const togEffects=brk.tog, togTotal=brk.togTotal;
 
   // Antrenör taktik bonusu
   const tacCoach=(coaches||[]).find(c=>c.hired&&c.type==="team"&&c.teamBonuses&&c.teamBonuses.tacticBonus);
   const tacCoachBonus=tacCoach?(tacCoach.teamBonuses.tacticBonus||0):0;
 
-  // Özel Talimat efektleri (görsel + hesap senkronik)
-  const togEffects=[
-    tactic.tog0?(oppStr>75?1:2):0,  // Hızlı Kontra
-    tactic.tog1?1:0,                 // Set Pres
-    tactic.tog2?(home?-1:1):0,       // Geri Çekil
-    tactic.tog3?(oppStr>myS?1:-1):0, // Oyunu Yavaşlat
-    tactic.tog4?(oppStr<72?2:1):0,   // İki Kanat
-    tactic.tog5?1:0,                 // Orta Sahaya Baskı
-  ];
-  const togTotal=togEffects.reduce((a,b)=>a+b,0);
   // Rakip analizi: scout raporuna göre (menajerin bildiği kimlik) eşleşme etkisi
   const scoutReport=nextFixture?getScoutReport(nextFixture.opp,oppStr,coaches,nextFixture.w):null;
   const scoutMatch=scoutReport?calcStyleMatch(tactic,scoutReport.shownStyle,scoutReport.amp):0;
   useEffect(()=>{ if(initialTab==="taktik") onInitialTabUsed(); },[]);
-  const totalEffect=tacticTotal+tacCoachBonus+togTotal+scoutMatch;
+  // Maçtaki gibi -7..+7 ile sınırlı
+  const totalEffect=Math.max(-7,Math.min(7,brk.total+scoutMatch))+tacCoachBonus;
 
-  const effStr=myS+totalEffect+(home?6:0);
-  const winProb=Math.round(Math.max(8,Math.min(90,50+strDiff*1.8+totalEffect*3+(home?8:0))));
-  const drawProb=Math.round(Math.max(8,Math.min(30,25-Math.abs(strDiff)*0.5)));
-  const loseProb=Math.max(5,100-winProb-drawProb);
+  const effStr=myS+totalEffect+(home?4:0); // ev avantajı: motorla aynı (+4)
+  const odds=calcMatchOdds(effStr-oppStr);
+  const winProb=odds.win, drawProb=odds.draw, loseProb=odds.lose;
 
   // Maç tarzı tahmini
   const attackScore=(pressVal===2?2:0)+(wingVal===2?2:wingVal===1?1:0)+(defVal===2?1:0)+(zoneVal===2?2:0);
@@ -565,11 +636,16 @@ function PageFormasyonTaktik({squad,coaches,formation,setFormation,lineup:starti
           borderRadius:8,padding:"8px 10px",border:"1px solid rgba(77,166,255,0.07)"}}>
           <div style={{fontSize:".46rem",color:C.dim,letterSpacing:1.2,
             textTransform:"uppercase",fontWeight:700,marginBottom:8}}>Özel Talimatlar</div>
-          {["Hızlı Kontra","Set Pres","Geri Çekil","Oyunu Yavaşlat","İki Kanat","Orta Sahaya Baskı"].map((t,i)=>(
-            <div key={i} style={{display:"flex",alignItems:"center",justifyContent:"space-between",
+          {TACTIC_TOGGLES.map((tg,i)=>(
+            <div key={i} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:6,
               padding:"7px 2px",borderBottom:"1px solid rgba(77,166,255,0.06)"}}>
-              <span style={{fontSize:".58rem",color:tactic[`tog${i}`]?C.wh:C.dim,
-                fontWeight:tactic[`tog${i}`]?600:400,transition:"color .2s"}}>{t}</span>
+              <div style={{minWidth:0}}>
+                <div style={{fontSize:".58rem",color:tactic[`tog${i}`]?C.wh:C.dim,
+                  fontWeight:tactic[`tog${i}`]?600:400,transition:"color .2s"}}>{tg.l}
+                  {tactic[`tog${i}`]&&<span style={{marginLeft:5,fontSize:".44rem",fontWeight:800,color:effectColor(togEffects[i])}}>{effectSign(togEffects[i])}</span>}
+                </div>
+                <div style={{fontSize:".4rem",color:C.dmr,lineHeight:1.35,marginTop:1}}>+ {tg.pro} · − {tg.con}</div>
+              </div>
               <div onClick={()=>setTactic(p=>({...p,[`tog${i}`]:!p[`tog${i}`]}))}
                 style={{width:30,height:15,borderRadius:8,flexShrink:0,cursor:"pointer",
                   background:tactic[`tog${i}`]?"linear-gradient(90deg,#1562cc,#4da6ff)":"rgba(30,50,80,.5)",
@@ -606,7 +682,8 @@ function PageFormasyonTaktik({squad,coaches,formation,setFormation,lineup:starti
             <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
               <div style={{textAlign:"center"}}>
                 <div style={{fontSize:".32rem",color:C.dim,letterSpacing:.8,textTransform:"uppercase",marginBottom:2}}>Bizim Güç</div>
-                <div style={{fontSize:".9rem",fontWeight:900,lineHeight:1,color:effStr>=oppStr?C.grn2:C.red2,textShadow:effStr>=oppStr?"0 0 12px #30e07055":"0 0 12px #ff505055"}}>{effStr}</div>
+                <div style={{fontSize:".9rem",fontWeight:900,lineHeight:1,color:myS>=oppStr?C.grn2:C.red2,textShadow:myS>=oppStr?"0 0 12px #30e07055":"0 0 12px #ff505055"}}>{myS}</div>
+                <div style={{fontSize:".32rem",color:C.dmr,marginTop:2}} title="İlk 11 OVR + taktik + saha avantajı">Efektif {effStr}</div>
               </div>
               <div style={{textAlign:"center",padding:"0 6px"}}>
                 <div style={{fontSize:".52rem",fontWeight:800,color:effStr>=oppStr+8?C.grn2:effStr>=oppStr+3?"#6fcf97":effStr>=oppStr-3?C.gd:"#ff6060"}}>
@@ -619,6 +696,7 @@ function PageFormasyonTaktik({squad,coaches,formation,setFormation,lineup:starti
               <div style={{textAlign:"center"}}>
                 <div style={{fontSize:".32rem",color:C.dim,letterSpacing:.8,textTransform:"uppercase",marginBottom:2}}>Rakip</div>
                 <div style={{fontSize:".9rem",fontWeight:900,lineHeight:1,color:oppStr>=75?"#ff6060":oppStr>=65?C.gd:C.grn2}}>{oppStr}</div>
+                <div style={{fontSize:".32rem",color:C.dmr,marginTop:2}}>İlk 11 OVR</div>
               </div>
             </div>
           </div>
@@ -649,6 +727,8 @@ function PageFormasyonTaktik({squad,coaches,formation,setFormation,lineup:starti
           border:"1px solid rgba(77,166,255,0.08)",borderRadius:8,padding:"8px 10px"}}>
           <div style={{fontSize:".38rem",color:C.dim,textTransform:"uppercase",letterSpacing:1.2,marginBottom:7,fontWeight:700}}>Taktik Etki Dökümü</div>
           {[["Hücum Baskısı",pressEffect],["Defans Hattı",defEffect],["Oyun Stili",styleEffect],["Kanat",wingEffect],["Baskı Alanı",zoneEffect],
+            ...(brk.gap?[["Hat Uyumsuzluğu",brk.gap]]:[]),
+            ...(scoutMatch?[["Rakip Eşleşmesi",scoutMatch]]:[]),
             ...(togTotal!==0?[["Özel Talimatlar",togTotal]]:[]),
             ...(tacCoachBonus?[[`${tacCoach.n}`,tacCoachBonus]]:[]),
           ].map(([l,v],i)=>(

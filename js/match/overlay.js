@@ -419,6 +419,11 @@ function MatchOverlay({fixture,coachBonus,tacticBonus=0,myStr=74,squad=[],lineup
     const pl=lineup.length>0?squad[lineup[i]]:squad[i];
     return pl?Number(pl.sht)||Math.round((Number(pl.ovr)||65)*0.88):60;
   }),[is3D,lineup,squad,playerDots.length]);
+  // Rakip kalecinin OVR'si (3D kilit anlarda kurtarış tepkisi/uzanma): veritabanındaki en iyi kaleci, yoksa takım gücü
+  const oppGkOvr3d=React.useMemo(()=>{
+    try{ const g=(typeof DB!=="undefined"?DB:[]).filter(p=>p.club===fixture.opp&&p.pos==="GK");
+      return g.length?Math.max(...g.map(p=>p.ovr||0)):fixture.str; }catch(e){ return fixture.str; }
+  },[fixture.opp,fixture.str]);
   // 3D kilit an: sahadaki kadro (takım arkadaşı adları). Koşulsuz hook; yalnız kadro değişince yeniden hesaplanır
   // 3D/2.5D: takım forma renkleri (veri dosyasındaki birincil/ikincil; yakınsa deplasmana ikinci forma)
   //   ve stadyum/çim/ışık varyasyonu (ev sahibi gücü + maç hash'i). Maç boyunca sabit.
@@ -880,6 +885,7 @@ function MatchOverlay({fixture,coachBonus,tacticBonus=0,myStr=74,squad=[],lineup
           kitColors={kit3d} venue={venue3d}
           myStr={myStr}
           oppStr={fixture.str}
+          oppGkOvr={oppGkOvr3d}
           onResolve={handleMomentResolve}
         />
       )}

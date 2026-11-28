@@ -107,22 +107,26 @@ function simulateMatch(myStr,oppStr,home,coachBonus=0,squad=[]){
   const eff=myStr+bon+coachBonus+Math.min(6,traitStr)-nervPenalty;
   const diff=eff-oppStr;
 
-  // Sürpriz faktörü: %8 ihtimalle güçlü takım bile şaşırtıcı sonuç alabilir
-  const surprise=Math.random()<0.08;
+  // Sürpriz faktörü: %5 ihtimalle güçlü takım bile şaşırtıcı sonuç alabilir
+  const surprise=Math.random()<0.05;
   const effectiveDiff=surprise?diff*(-0.5+Math.random()*0.3):diff;
 
-  // Win probability via logistic curve — OVR farkı daha belirgin etkiye sahip
-  const winP=Math.max(0.08,Math.min(0.82,1/(1+Math.exp(-effectiveDiff*0.075))));
-  const drawP=Math.max(0.10,Math.min(0.30,0.28-Math.abs(effectiveDiff)*0.007));
+  // Sonuç olasılığı: ilk 11 OVR + ev + taktik/antrenör farkı → taktik sayfasındaki tahminle AYNI eğri
+  // (calcMatchOdds, js/pages/formasyon.js). Örn. 80 vs 92 deplasman ≈ %14 G / %18 B / %68 M
+  let winP, drawP;
+  if(typeof calcMatchOdds==="function"){
+    const o=calcMatchOdds(effectiveDiff); winP=o.win/100; drawP=o.draw/100;
+  } else {
+    winP=Math.max(0.08,Math.min(0.82,1/(1+Math.exp(-effectiveDiff*0.075))));
+    drawP=Math.max(0.10,Math.min(0.30,0.28-Math.abs(effectiveDiff)*0.007));
+  }
   const r=Math.random();
   let res=r<winP?"W":r<winP+drawP?"D":"L";
 
-  // Expected goals based on OVR ratio — Poisson distribution
-  // Average top-flight match has ~2.6 goals; TFF matches ~2.2
-  const avgTotalG=1.95;
-  const strRatio=eff/(eff+oppStr);
-  const myLambda=Math.max(0.25,avgTotalG*strRatio*(home?1.05:0.95));
-  const opLambda=Math.max(0.25,avgTotalG*(1-strRatio)*(home?0.95:1.05));
+  // Beklenen gol (Poisson): pozisyon/gol üretimi güç farkıyla ÜSTEL ölçeklenir
+  // (eşit güç ≈ 1.0 – 1.0; +10 fark ≈ 1.5 – 0.67; −12 fark ≈ 0.62 – 1.6). Ev avantajı eff içinde.
+  const myLambda=Math.max(0.2,Math.min(3.4,1.0*Math.exp(diff*0.04)));
+  const opLambda=Math.max(0.2,Math.min(3.4,1.0*Math.exp(-diff*0.04)));
 
   let myG=poissonRandom(myLambda);
   let opG=poissonRandom(opLambda);
