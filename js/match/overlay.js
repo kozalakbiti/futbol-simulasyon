@@ -50,6 +50,7 @@ function MatchOverlay({fixture,coachBonus,tacticBonus=0,myStr=74,squad=[],lineup
   const viewMode="3d", is3D=true;
   const [pitch3dTry,setPitch3dTry]=useState(0);
   const [pitch3dFail,setPitch3dFail]=useState(false);
+  const [pitch3dErr,setPitch3dErr]=useState("");   // teknik teşhis: yakalanan gerçek hata mesajı (yedek ekranda)
   // Kilit anda gol oldu: 3D akış santrayla (golü yiyen takım) başlar
   const kickTeamRef=useRef(null);
   const [cam3D,setCam3D]=useState("top"); // varsayılan: kuşbakışı 2.5D (tribün sahayı kapatmaz)
@@ -883,7 +884,8 @@ function MatchOverlay({fixture,coachBonus,tacticBonus=0,myStr=74,squad=[],lineup
   // Three yüklenemedi / Pitch3D hata verdi → 2 kez kendiliğinden yeniden dene; olmazsa "Tekrar dene" paneli
   //   (maç metin akışıyla sürer, 2D saha yok)
   const retry3d=()=>{ setPitch3dFail(false); setPitch3dTry(n=>n+1); };
-  const on3dViewError=()=>{
+  const on3dViewError=(err)=>{
+    try{ setPitch3dErr(String((err&&err.message)||err||"").slice(0,240)); }catch(_){}
     pitch3dApiRef.current=null;
     flush3d();
     setPitch3dFail(true);
@@ -1032,6 +1034,8 @@ function MatchOverlay({fixture,coachBonus,tacticBonus=0,myStr=74,squad=[],lineup
                 background:"#0b1220",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",
                 fontSize:".6rem",color:"#9fb3c8"}}>
                 <span>⚠️ 3D stadyum açılamadı — maç akışı sürüyor</span>
+                {pitch3dErr&&<span style={{maxWidth:"92%",fontSize:".42rem",fontWeight:500,color:"#7f93aa",textAlign:"center",
+                  wordBreak:"break-word",fontFamily:"monospace",lineHeight:1.4}}>Hata: {pitch3dErr}</span>}
                 <button onClick={retry3d} style={{padding:"8px 16px",minHeight:40,borderRadius:8,border:"none",fontFamily:"inherit",
                   fontSize:".6rem",fontWeight:800,cursor:"pointer",background:"#6b3fd1",color:"#fff"}}>Tekrar dene</button>
               </div>

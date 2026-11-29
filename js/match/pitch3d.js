@@ -439,15 +439,18 @@ function pitch3dNightSky(THREE){
 const PITCH3D_SUNSET_SKY=0xffb48c, PITCH3D_SUNSET_FOG=0xe6b08c, PITCH3D_NIGHT_FOG_DAY=0x161a2a;
 
 function createPitch3DScene(THREE,container,opts){
-  const dpr=Math.min(window.devicePixelRatio||1,2);
+  const dpr=webgl3dPixelRatio();   // en çok 1.5 (telefon VRAM koruması, three3d.js)
   const renderer=new THREE.WebGLRenderer({antialias:dpr<1.5,alpha:false,powerPreference:"high-performance"});
   const canvas=renderer.domElement;
   const cleanups=[];            // kurulumda eklenen dinleyicilerin geri alma fonksiyonları
   const disposeHooks=new Set(); // Adım 2+ denetleyicileri (sahne silinmeden ÖNCE çağrılır)
   let scene=null, disposed=false, running=false, raf=0;
+  // Tek aktif WebGL kaynağı: maç sahnesi açıkken kampüs döngüsü durur (three3d.js webgl3dMatchScene)
+  let counted=true; webgl3dMatchScene(1);
   const stop=()=>{running=false; if(raf) cancelAnimationFrame(raf); raf=0;};
   const teardown=()=>{
     stop();
+    if(counted){ counted=false; webgl3dMatchScene(-1); }
     disposeHooks.forEach(fn=>{try{fn();}catch(e){console.error("[Pitch3D] dispose hook hatası",e);}});
     disposeHooks.clear();
     cleanups.forEach(fn=>{try{fn();}catch(e){}});
@@ -463,9 +466,11 @@ function createPitch3DScene(THREE,container,opts){
     const day=!!opts.day;          // gündüz sahnesi (kilit an): gök, güneş + gölge, İngiliz tribünleri (day3d.js)
     const VEN=pitch3dVenueNorm(opts.venue,day), LT=VEN.light;   // stadyum / çim / ışık varyasyonu
     renderer.setClearColor(LT==="night"?(day?0x05070d:0x0b1220):LT==="sunset"?0xe7a676:DAY3D_SKY_CLEAR,1);
+    // GPU sınıfı: MAX_TEXTURE_SIZE ≤ 4096 → gölge haritası 512², ≤ 2048 → gölge kapalı (three3d.js)
+    const shadowMax=day?webgl3dShadowSize(renderer,2048):0;
     if(day){
       // Yumuşak gölgeler: yalnız güneş gölge yapar (tek ışık); harita boyutu cihaza göre (day3dLights)
-      renderer.shadowMap.enabled=true;
+      renderer.shadowMap.enabled=shadowMax>0;
       renderer.shadowMap.type=THREE.PCFSoftShadowMap;
       // Film tonu (ACES): parlak güneşte beyazlar patlamaz, renkler doygun ve canlı kalır.
       //   Pozlama, ACES'in orta tonları koyulaştırmasını dengeler (DAY3D_EXPOSURE, day3d.js)
@@ -482,7 +487,7 @@ function createPitch3DScene(THREE,container,opts){
     if(day){
       let lowEnd=false;
       try{ lowEnd=!!(window.matchMedia&&window.matchMedia("(pointer: coarse)").matches)||Math.min(window.innerWidth||0,window.innerHeight||0)<500; }catch(e){}
-      day3dLights(THREE,scene,lowEnd,LT);
+      day3dLights(THREE,scene,lowEnd,LT,shadowMax);
     } else if(LT==="noon"){        // canlı akış, gün ortası: parlak gök dolgusu + güneş
       scene.add(new THREE.HemisphereLight(0xeaf4ff,0x2c3a22,1.05));
       const sun=new THREE.DirectionalLight(0xfff1d8,0.95);

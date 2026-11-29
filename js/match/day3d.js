@@ -326,10 +326,11 @@ function day3dSkyDome(THREE,tint){
 
 // Güneş + gök ışığı. Gölge kamerası saha + tribün ön kısmına dar tutulur (±85 × ±68 m).
 //   lowEnd (dokunmatik/küçük ekran): gölge haritası 1024², yoksa 2048².
+//   shadowMax (isteğe bağlı, webgl3dShadowSize): GPU üst sınırı; 0 → güneş gölgesi kapalı.
 //   mode (pitch3dVenue ışık varyasyonu): "noon" (varsayılan, gün ortası güneş) | "sunset" (ikindi /
 //   gün batımı: alçak, sıcak turuncu güneş, uzun gölge) | "night" (gece: projektör anahtar ışığı tepeden,
 //   serin beyaz; gök dolgusu koyu lacivert)
-function day3dLights(THREE,scene,lowEnd,mode){
+function day3dLights(THREE,scene,lowEnd,mode,shadowMax){
   // Adım 17: sıcak güneş (≈4500 K sarımsı) + serin gök dolgusu, toprak tonlu yer yansıması →
   //   gölge tarafı mavimsi, güneş tarafı sıcak (düz "plastik" aydınlatma yerine renk kontrastı)
   //   Gök/çim yansıması: üstten mavi gök dolgusu, alttan çimden sekmiş yeşilimsi ışık
@@ -341,8 +342,8 @@ function day3dLights(THREE,scene,lowEnd,mode){
   const d=M==="night"?[0.12,0.95,0.28]:M==="sunset"?[-0.78,0.3,0.55]:DAY3D_SUN_DIR;
   sun.position.set(d[0]*160,d[1]*160,d[2]*160);
   sun.target.position.set(0,0,0);
-  sun.castShadow=true;
-  const sz=lowEnd?1024:2048;
+  const sz=Math.min(lowEnd?1024:2048,Number.isFinite(shadowMax)?shadowMax:2048);
+  sun.castShadow=sz>0;
   sun.shadow.mapSize.set(sz,sz);
   const sc=sun.shadow.camera;
   sc.left=-85; sc.right=85; sc.top=68; sc.bottom=-68; sc.near=40; sc.far=300;

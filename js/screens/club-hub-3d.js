@@ -492,12 +492,14 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
       try{ renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:"low-power"}); }
       catch(e){ setFailed(true); return; }
       let dirty=true;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));
+      renderer.setPixelRatio(typeof webgl3dPixelRatio==="function"?webgl3dPixelRatio():Math.min(window.devicePixelRatio||1,1.5));
       renderer.outputEncoding=THREE.sRGBEncoding;
       renderer.toneMapping=THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure=1.05;
       renderer.physicallyCorrectLights=false;
-      renderer.shadowMap.enabled=true;
+      // GPU sınıfı (three3d.js): MAX_TEXTURE_SIZE ≤ 4096 → 512², ≤ 2048 → gölge kapalı
+      const hubShadow=typeof webgl3dShadowSize==="function"?webgl3dShadowSize(renderer,1024):1024;
+      renderer.shadowMap.enabled=hubShadow>0;
       renderer.shadowMap.type=THREE.PCFSoftShadowMap;
       renderer.shadowMap.autoUpdate=false;           // statik gölge: yalnız sahne değişince
       const shadowDirty=()=>{ renderer.shadowMap.needsUpdate=true; dirty=true; };
@@ -531,7 +533,7 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
       const hemi=new THREE.HemisphereLight(0xc6dcf7,0x667a36,0.5); scene.add(hemi);
       const sun=new THREE.DirectionalLight(0xffc88e,2.0);
       sun.target.position.set(...HUB_SUN_TGT);
-      sun.castShadow=true; sun.shadow.mapSize.set(1024,1024);
+      sun.castShadow=hubShadow>0; sun.shadow.mapSize.set(hubShadow||1024,hubShadow||1024);
       Object.assign(sun.shadow.camera,{left:-HUB_SHADOW_R,right:HUB_SHADOW_R,top:HUB_SHADOW_R,bottom:-HUB_SHADOW_R,near:5,far:220});
       sun.shadow.bias=-0.0006; sun.shadow.normalBias=0.04;
       const placeSun=d=>{ sun.position.set(HUB_SUN_TGT[0]+d[0],HUB_SUN_TGT[1]+d[1],HUB_SUN_TGT[2]+d[2]); sun.shadow.camera.updateProjectionMatrix(); };
@@ -1372,7 +1374,7 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
 
       const lastCam=new Float32Array(16); let lastBW=-1, lastBH=-1;
       const loop=(now)=>{
-        if(disposed||pausedRef.current){ raf=0; return; }
+        if(disposed||isPaused()){ raf=0; return; }
         raf=requestAnimationFrame(loop);
         const dt=Math.min(0.05,(now-last)/1000); last=now; frame++;
         // 30 fps yeterli (kamera geçişi dahil yumuşak); mobil pil/ısı için yarım hız
@@ -1414,22 +1416,38 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
       };
       // Merkez sekmesi görünmüyorsa (sekme gizli / ekran dışı) döngü tamamen durur
       let onScreen=true;
-      const start=()=>{ if(!raf&&!disposed&&onScreen&&!document.hidden&&!pausedRef.current){ last=performance.now(); raf=requestAnimationFrame(loop); } };
+      // Tek aktif WebGL kaynağı: 3D maç sahnesi (Pitch3D) açıkken döngü durur, tuval gizlenir ve
+      //   gölge haritası bırakılır; maç sahnesi kapanınca (kısa gecikmeyle) kampüs geri gelir
+      let matchOn=typeof WEBGL3D_MATCH!=="undefined"&&WEBGL3D_MATCH.n>0, resumeT=0;
+      const isPaused=()=>pausedRef.current||matchOn;
+      const start=()=>{ if(!raf&&!disposed&&onScreen&&!document.hidden&&!isPaused()){ last=performance.now(); raf=requestAnimationFrame(loop); } };
       const stop=()=>{ if(raf){ cancelAnimationFrame(raf); raf=0; } };
       const onVis=()=>{ if(document.hidden) stop(); else start(); };
+      const freeGpu=()=>{
+        cv.style.visibility="hidden";
+        if(sun.shadow.map){ sun.shadow.map.dispose(); sun.shadow.map=null; }   // yeniden çizimde yeniden kurulur
+        try{ renderer.renderLists.dispose(); }catch(e){}
+      };
+      const applyPause=()=>{
+        clearTimeout(resumeT);
+        if(isPaused()){ stop(); if(matchOn) freeGpu(); return; }
+        resumeT=setTimeout(()=>{ if(disposed||isPaused()) return; cv.style.visibility=""; shadowDirty(); start(); },250);
+      };
+      const offMatch=typeof webgl3dOnMatchScene==="function"?webgl3dOnMatchScene(on=>{ matchOn=on; applyPause(); }):()=>{};
+      if(matchOn) freeGpu();
       document.addEventListener("visibilitychange",onVis);
       const io=typeof IntersectionObserver!=="undefined"?new IntersectionObserver(es=>{ onScreen=es[es.length-1].isIntersecting; if(onScreen) start(); else stop(); }):null;
       if(io) io.observe(host);
 
       focus(null); sph.az=tsph.az; sph.el=tsph.el; sph.d=tsph.d; camLook.copy(tgtLook);
-      apiRef.current={focus,applyTone,sel:null,setPaused:p=>{ if(p) stop(); else start(); }};
+      apiRef.current={focus,applyTone,sel:null,setPaused:()=>applyPause()};
       applyTone(sceneLightRef.current);
       shadowDirty();
       start();
       setReady(true);
 
       apiRef.current.cleanup=()=>{
-        stop(); document.removeEventListener("visibilitychange",onVis); if(io) io.disconnect();
+        stop(); clearTimeout(resumeT); offMatch(); document.removeEventListener("visibilitychange",onVis); if(io) io.disconnect();
         cv.removeEventListener("pointerdown",onDown); cv.removeEventListener("pointermove",onMove);
         cv.removeEventListener("pointerup",onUp); cv.removeEventListener("pointercancel",onUp); cv.removeEventListener("wheel",onWheel);
         if(!ro) window.removeEventListener("resize",resize);

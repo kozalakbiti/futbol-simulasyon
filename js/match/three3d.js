@@ -135,6 +135,36 @@ function hasWebGLSupport(){
   return ok;
 }
 
+// ── Telefon GPU koruması (kampüs + 3D maç ortak) ──────────────────
+// Piksel oranı en çok 1.5: 3x/4x ekranlarda çizim tamponu VRAM'i taşırmasın
+const WEBGL3D_DPR_MAX=1.5;
+function webgl3dPixelRatio(){ return Math.min(window.devicePixelRatio||1,WEBGL3D_DPR_MAX); }
+// MAX_TEXTURE_SIZE (önbellekli; 0 = okunamadı)
+function webgl3dMaxTexture(renderer){
+  if(webgl3dMaxTexture.v!=null) return webgl3dMaxTexture.v;
+  let m=0;
+  try{ const gl=renderer&&renderer.getContext&&renderer.getContext(); m=gl?Number(gl.getParameter(gl.MAX_TEXTURE_SIZE))||0:0; }catch(e){ m=0; }
+  if(m>0) webgl3dMaxTexture.v=m;
+  return m;
+}
+// Gölge haritası boyutu üst sınırı: MAX_TEXTURE_SIZE ≤ 2048 → gölge kapalı (0),
+//   ≤ 4096 (düşük/orta telefon GPU'su) → 512², üstü → want (değişmez)
+function webgl3dShadowSize(renderer,want){
+  const m=webgl3dMaxTexture(renderer);
+  if(m>0&&m<=2048) return 0;
+  if(m>0&&m<=4096) return Math.min(want,512);
+  return want;
+}
+// Tek aktif WebGL kaynağı: açık 3D maç sahnesi (Pitch3D) sayısı. Kampüs abone olur ve
+//   maç sahnesi varken döngüsünü durdurup tuvalini gizler / gölge haritasını bırakır.
+const WEBGL3D_MATCH={n:0,subs:new Set()};
+function webgl3dMatchScene(delta){
+  WEBGL3D_MATCH.n=Math.max(0,WEBGL3D_MATCH.n+delta);
+  const on=WEBGL3D_MATCH.n>0;
+  WEBGL3D_MATCH.subs.forEach(fn=>{ try{ fn(on); }catch(e){} });
+}
+function webgl3dOnMatchScene(fn){ WEBGL3D_MATCH.subs.add(fn); return ()=>WEBGL3D_MATCH.subs.delete(fn); }
+
 // 0–100 saha yüzdesi → dünya koordinatı. out (THREE.Vector3) verilirse ona yazar.
 // Sayı olmayan / NaN / Infinity girdiler saha ortasına (50) düşer.
 function pitchToWorld3D(x,y,h=0,out){
