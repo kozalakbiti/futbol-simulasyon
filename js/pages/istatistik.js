@@ -83,13 +83,16 @@ function genLigScorers(season, squad, clubName, dbOverride){
   // Kullanıcı takımını da ekle
   if(clubName) lgTeams.add(clubName);
 
-  const lgPlayers=(dbOverride||DB).filter(p=>
+  const lgAll=(dbOverride||DB).filter(p=>
     p.lg===myLg &&
     attPos.includes(p.pos) &&
     !squadIds.has(p.id) &&        // Kendi kadromuzda değil
     !squadNames.has(p.n) &&       // İsim çakışması yok
-    lgTeams.has(p.club)           // Kulübü hâlâ bu liğde
-  ).slice(0,40);
+    lgTeams.has(p.club) &&        // Kulübü hâlâ bu liğde
+    p.club!==clubName             // Bizim kulübümüz yazılı eski kayıt değil
+  );
+  // İlk 40 + sezon istatistiği taşıyan (bizden satılmış) oyuncular kesilmesin
+  const lgPlayers=[...lgAll.slice(0,40),...lgAll.slice(40).filter(p=>(p.seasonGoals||0)>0||(p.seasonAssists||0)>0)];
 
   const result=lgPlayers.map((p)=>{
     if(played===0) return{n:p.n,pos:p.pos,club:p.club,g:0,a:0,m:0,me:false,ovr:p.ovr};
@@ -102,8 +105,9 @@ function genLigScorers(season, squad, clubName, dbOverride){
     const starterMult=isStarter?1.0:0.4;
     const variance=seededRnd(p.id*13,85,115)/100;
     const ovrFactor=p.ovr>=88?1.3:p.ovr>=82?1.0:p.ovr>=76?0.75:0.5;
-    const g=Math.round(played*goalBase*ovrFactor*starterMult*variance);
-    const a=Math.round(played*assistBase*ovrFactor*starterMult*variance);
+    // Bizden satılan oyuncu: önceki kulüpte attığı sezonluk gol/asist taşınır (yeni sezonda 0)
+    const g=Math.max(p.seasonGoals||0,Math.round(played*goalBase*ovrFactor*starterMult*variance));
+    const a=Math.max(p.seasonAssists||0,Math.round(played*assistBase*ovrFactor*starterMult*variance));
     return{n:p.n,pos:p.pos,club:p.club,g,a,m:played,me:false,ovr:p.ovr};
   });
 

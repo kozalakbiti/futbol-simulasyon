@@ -971,6 +971,8 @@ function App(){
         }
 
         return {...p,age:newAge,ovr:newOvr,val:newVal,ct:newCt,st:newSt,
+          // Yeni sezon: sezonluk gol/asist kesin sıfır (satılıp DB'ye geçen oyuncular dahil)
+          seasonGoals:0,seasonAssists:0,seasonMatches:0,
           club:expired?"Serbest":p.club,
           lg:expired?"Serbest":p.lg};
       });
@@ -1182,8 +1184,10 @@ function App(){
     // Pending satışları sezon sonunda tamamla (bir sonraki sezon kaybolmasın)
     if(pendingSquad.length>0){
       const pendingSells=pendingSquad.filter(x=>x.type==="sell");
-      pendingSells.forEach(({player:p,val:agreedM})=>{
+      pendingSells.forEach(({player:p,val:agreedM,club:buyer})=>{
         setSquad(sq=>sq.filter(pl=>pl.id!==p.id));
+        // Sezon sonu: istatistikler yeni sezon için sıfırlanmış olarak yeni kulübe geçer
+        moveSoldPlayerToDb({...p,seasonGoals:0,seasonAssists:0,seasonMatches:0},buyer);
         removePlayerFromCoaches(p.id);
         rebuildLineupAfterRemove(p.id);
         const feeM=agreedM!=null?agreedM:(p.val||0); // anlaşılan bonservis (M€)
@@ -2418,8 +2422,9 @@ function App(){
           detail:"✅ Transfer sezonu açıldı, kadroya katıldı · "+player.pos+"·OVR"+player.ovr,
           date:new Date().toLocaleDateString("tr-TR")});
       });
-      sells.forEach(({player:p,val:agreedM})=>{
+      sells.forEach(({player:p,val:agreedM,club:buyer})=>{
         setSquad(sq=>sq.filter(pl=>pl.id!==p.id));
+        moveSoldPlayerToDb(squad.find(pl=>pl.id===p.id)||p,buyer);
         removePlayerFromCoaches(p.id);
         rebuildLineupAfterRemove(p.id);
         const feeM=agreedM!=null?agreedM:(p.val||0); // anlaşılan bonservis (M€)
@@ -3204,6 +3209,16 @@ function App(){
   };
 
   // Oyuncu kadradan çıkınca antrenör listesinden de temizle
+  // Satılan oyuncuyu yeni kulübüyle DB'ye taşı — krallık tablolarında güncel kulübü görünsün
+  const moveSoldPlayerToDb=(p,buyerClub)=>{
+    if(!p||!buyerClub||buyerClub===clubName) return;
+    const bt=(season.teams||[]).find(t=>t.n===buyerClub)||INIT_TEAMS.find(t=>t.n===buyerClub);
+    setDb(prev=>[...prev.filter(x=>x.id!==p.id),{
+      ...p,club:buyerClub,lg:(bt&&bt.lg)||p.lg||"Serbest",st:"contracted",ct:Math.max(1,p.ct||1),
+      listed:false,pendingSell:false,pendingJoin:false,
+      seasonGoals:p.seasonGoals||0,seasonAssists:p.seasonAssists||0,seasonMatches:p.seasonMatches||0,
+    }]);
+  };
   const removePlayerFromCoaches=(playerId)=>{
     setCoaches(cs=>cs.map(c=>({
       ...c,
@@ -4283,6 +4298,7 @@ function App(){
               } else {
                 // Pencere açık: hemen transfer
                 setSquad(sq=>sq.filter(p=>p.id!==offer.player.id));
+                moveSoldPlayerToDb(squad.find(p=>p.id===offer.player.id)||offer.player,offer.club);
                 removePlayerFromCoaches(offer.player.id);
                 const sellFeeM=offer.finalVal||offer.offerVal||0;
                 const sellVal=Math.round(sellFeeM*1000); // M€ → K€

@@ -464,7 +464,13 @@ function hubFit(THREE,g,size){
 
 function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName="",paused=false,onNavigate=()=>{}}){
   const mode=useThemeMode();
-  const light=mode==="light";
+  const light=mode==="light";          // UI paneli (kart) teması
+  // 3D sahne tonu UI temasından ayrı: varsayılan AKŞAM (projektör + pencere ışıkları açık).
+  // Tema butonuna basılınca sahne yeni temayı izler; sağ üstteki ☀️/🌙 yalnız sahneyi değiştirir.
+  const [sceneLight,setSceneLight]=useState(false);
+  const sceneLightRef=useRef(sceneLight); sceneLightRef.current=sceneLight;
+  const modeMountRef=useRef(true);
+  useEffect(()=>{ if(modeMountRef.current){ modeMountRef.current=false; return; } setSceneLight(mode==="light"); },[mode]);
   const hostRef=useRef(null);
   const badgeRefs=useRef({});
   const apiRef=useRef(null);           // sahne ile iletişim: focus(id), applyTone(light)
@@ -571,20 +577,38 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
 
       // ── Zemin, yollar, plazalar ──
       const ground=add(new THREE.CircleGeometry(260,48),mGround,0,0,0,scene,{cast:false}); ground.rotation.x=-Math.PI/2;
-      // Asfalt: polygonOffset + katman başına farklı y/units → üst üste binen yollarda z-fighting yok
-      const mAsphalt=(map,units)=>M(0xffffff,{map,roughness:0.95,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:units});
-      const road=(x,z,w,len,ry,y=0.03,units=-1)=>flat(w,len,mAsphalt(hubRoadTex(THREE,Math.max(1,Math.round(len/w/2.5))),units),x,y,z,scene,ry);
-      road(-1,14.5,4.6,70,Math.PI/2);                  // yatay cadde (alt katman)
-      road(0,22.5,5,39,0,0.031,-2);                    // ana bulvar (arena → çevre yolu)
-      road(-15,20.5,3.6,12,0,0.031,-2);                // akademi bağlantısı
-      road(17,17,3.6,5,0,0.031,-2);                    // kulüp plazası bağlantısı
-      road(10,6.75,3.6,15.5,0,0.031,-2);               // sağlık merkezi bağlantısı
-      // Kavşak kareleri: şeritleri keser, en üst katman (y + 0.002)
-      {const mJ=M(0xffffff,{map:hubAsphaltTex(THREE),roughness:0.95,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-4});
-        [[0,14.5,5,4.6],[-15,14.5,3.6,4.6],[17,14.5,3.6,4.6],[10,14.5,3.6,4.6],   // cadde kavşakları
-         [0,44,5,4.6],[-37,14.5,4.6,4.6],[35,14.5,4.6,4.6]]                      // çevre yolu bağlantıları
-          .forEach(([x,z,w,d])=>flat(w,d,mJ,x,0.034,z));
-      }
+      // ── Yol ağı (z-fighting'siz) ──
+      // Katmanlar: düz yollar Y_ROAD (birbiriyle ve kavşaklarla ÇAKIŞMAZ: kavşak karesinin kapladığı aralık kesilir),
+      // çevre yolu şeridi Y_RING (+0.002), kavşak kareleri Y_JUNC (+0.004, en üst). Tümü polygonOffset'li.
+      const Y_ROAD=0.030, Y_RING=0.032, Y_JUNC=0.034;
+      const mAsphalt=(map,units=-1)=>M(0xffffff,{map,roughness:0.95,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:units});
+      const roadMatCache=new Map();                                       // tekrar sayısı başına tek doku + malzeme
+      const road=(x,z,w,len,ry)=>{ const rep=Math.max(1,Math.round(len/w/2.5));
+        if(!roadMatCache.has(rep)) roadMatCache.set(rep,mAsphalt(hubRoadTex(THREE,rep),-1));
+        return flat(w,len,roadMatCache.get(rep),x,Y_ROAD,z,scene,ry); };
+      // Kavşak kareleri [x,z,xBoyu,zBoyu] — her kesişimde yalnız BİR kare
+      const JT=[];
+      const mJ=M(0xffffff,{map:hubAsphaltTex(THREE),roughness:0.95,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-4});
+      const junction=(x,z,sx,sz)=>{ JT.push([x,z,sx,sz]); flat(sx,sz,mJ,x,Y_JUNC,z); };
+      // Eksen boyunca [a,b] yol: üzerindeki kavşak karelerinin (ve ek kesimlerin) aralıkları çıkarılıp parçalara bölünür
+      const roadRun=(alongX,c,a,b,w,extraCuts=[])=>{
+        const cuts=JT.filter(([x,z])=>Math.abs((alongX?z:x)-c)<0.01).map(([x,z,sx,sz])=>alongX?[x-sx/2,x+sx/2]:[z-sz/2,z+sz/2]).concat(extraCuts);
+        let s=a; const segs=[];
+        cuts.sort((p,q)=>p[0]-q[0]).forEach(([g0,g1])=>{ if(g0>s) segs.push([s,Math.min(g0,b)]); s=Math.max(s,g1); });
+        if(b>s) segs.push([s,b]);
+        segs.forEach(([s0,s1])=>{ const len=s1-s0; if(len<0.05) return; const m=(s0+s1)/2;
+          if(alongX) road(m,c,w,len,Math.PI/2); else road(c,m,w,len,0); });
+      };
+      const ACAD_DOOR_X=-6.4;                                              // akademi giriş saçağı ekseni (grup x −15 + BX 8.4 + 0.2)
+      junction(0,14.5,5,4.6); junction(-15,14.5,3.6,4.6); junction(17,14.5,3.6,4.6); junction(10,14.5,3.6,4.6);  // cadde kavşakları
+      junction(0,44,5,4.6); junction(-37,14.5,4.6,5); junction(35,14.5,4.6,5);                                    // çevre yolu bağlantıları
+      junction(ACAD_DOOR_X,44,3.6,4.6);                                                                            // akademi T-kavşağı (çevre yolu)
+      roadRun(true,14.5,-37,35,4.6);                    // yatay cadde (kavşaklarda bölünür)
+      roadRun(false,0,3,44,5);                          // ana bulvar (arena → çevre yolu)
+      roadRun(false,-15,14.5,22.2,3.6);                 // akademi sahası bağlantısı (saha kenarında biter, sahanın altına girmez)
+      roadRun(false,ACAD_DOOR_X,30.1,44,3.6);           // akademi giriş yolu: çevre yolu T-kavşağı → avlu / kapı
+      roadRun(false,17,14.5,19,3.6);                    // kulüp plazası bağlantısı (plaza kenarında biter)
+      roadRun(false,10,-1,14.5,3.6);                    // sağlık merkezi bağlantısı
       // Taş bordürler (açık gri) + kenar çalıları
       const mCurb=M(0xcfcfca,{roughness:0.9});
       const curbZ=(x,z0,z1)=>box(0.22,0.12,z1-z0,mCurb,x,0.06,(z0+z1)/2,scene,{cast:false});
@@ -599,6 +623,7 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
       [-16.9,-13.1].forEach(x=>curbZ(x,16.8,22));                                // akademi bağlantısı
       [15.1,18.9].forEach(x=>curbZ(x,16.8,19));                                  // plaza bağlantısı
       [8.1,11.9].forEach(x=>curbZ(x,6,12.2));                                    // sağlık bağlantısı
+      [-1.9,1.9].forEach(dx=>curbZ(ACAD_DOOR_X+dx,30.1,41.6));                   // akademi giriş yolu
       curbFrame(-18,-24,18,6,{s:[[-2.6,2.6],[8.1,11.9]],e:[[-18.75,-7.25]]});   // arena esplanadı
       curbFrame(10,19,24,35,{n:[[15.1,18.9]]});                                  // kulüp plazası
       const edgeBushPts=[];                                                      // aşağıdaki çalı örneklemesine eklenir
@@ -622,7 +647,7 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
       {const N=220, W=4.6, pos=[], uv=[], idx=[]; const up=new THREE.Vector3(0,1,0), nrm=new THREE.Vector3(); let acc=0, prev=null;
         for(let i=0;i<=N;i++){ const u=i/N, p=ring.getPointAt(u%1), tg=ring.getTangentAt(u%1); nrm.crossVectors(up,tg).normalize();
           if(prev) acc+=p.distanceTo(prev); prev=p.clone();
-          pos.push(p.x+nrm.x*W/2,0.032,p.z+nrm.z*W/2, p.x-nrm.x*W/2,0.032,p.z-nrm.z*W/2);
+          pos.push(p.x+nrm.x*W/2,Y_RING,p.z+nrm.z*W/2, p.x-nrm.x*W/2,Y_RING,p.z-nrm.z*W/2);
           uv.push(0,acc/(W*2.5),1,acc/(W*2.5));
           if(i<N){ const a=i*2; idx.push(a,a+2,a+1,a+1,a+2,a+3); } }
         const gg=new THREE.BufferGeometry(); gg.setAttribute("position",new THREE.Float32BufferAttribute(pos,3)); gg.setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));
@@ -631,7 +656,7 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
         if(gg.attributes.normal.array[1]<0){ gg.index.array.reverse(); gg.computeVertexNormals(); }
         rm.material.side=THREE.DoubleSide;
         // Çevre yolu bordürleri (instanced); bağlantı ağızlarında iç kenar açık bırakılır
-        const NC=170, junc=[[0,44],[-37,14.5],[35,14.5]], outJ=[[0,44],[-37,14.5],[35,14.5],[0,-30]], m4=new THREE.Matrix4(), q=new THREE.Quaternion(), sc=new THREE.Vector3(), pp=new THREE.Vector3(), up2=new THREE.Vector3(0,1,0), mats=[];
+        const NC=170, junc=[[0,44],[-37,14.5],[35,14.5],[ACAD_DOOR_X,44]], outJ=[[0,44],[-37,14.5],[35,14.5],[0,-30]], m4=new THREE.Matrix4(), q=new THREE.Quaternion(), sc=new THREE.Vector3(), pp=new THREE.Vector3(), up2=new THREE.Vector3(0,1,0), mats=[];
         for(let i=0;i<NC;i++){ const u0=i/NC, u1=(i+1)/NC, a=ring.getPointAt(u0), b=ring.getPointAt(u1%1), tg=b.clone().sub(a), len=tg.length(); tg.normalize();
           const nx=-tg.z, nz=tg.x, mx=(a.x+b.x)/2, mz=(a.z+b.z)/2;
           [-1,1].forEach(s=>{ const x=mx+nx*s*2.42, z=mz+nz*s*2.42;
@@ -686,13 +711,19 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
         [85,14.5,5,100,Math.PI/2,0,2],[80,14.5,3.8,110,0,0,2],[112,10,3.8,80,0,0,2],                // doğu (yalnız ev)
         [0,-68,5,76,0,0,3],[0,-72,3.8,110,Math.PI/2,0,3]];                                         // güney = varsayılan kamerada arka (yalnız ev)
       streets.forEach(([cx,cz,w,len,ry])=>townRoads.push([cx,cz,w,len,ry]));
-      {const mJ=M(0xffffff,{map:hubAsphaltTex(THREE),roughness:0.95,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-4});
-        flat(4.6,4.6,mJ,0,0.034,-30); }                                                   // güney çevre yolu ağzı
+      townRoads.push([ACAD_DOOR_X,37,3.6,14,0]);                                        // akademi giriş yolu: ağaç/dekor üstüne düşmesin
+      junction(0,-30,5,4.6);                                                            // güney çevre yolu ağzı (sokak genişliği 5)
+      // Kasaba sokak kesişimleri: dik kesişen her sokak çiftine tek kavşak karesi (eskiden iki şeritli yol üst üste biniyordu)
+      streets.forEach(([ax,az,aw,al,ary])=>{ if(!ary) return;                           // a: x boyunca
+        streets.forEach(([bx,bz,bw,bl,bry])=>{ if(bry) return;                          // b: z boyunca
+          if(Math.abs(bx-ax)<=al/2&&Math.abs(az-bz)<=bl/2&&!JT.some(([x,z])=>Math.abs(x-bx)<0.01&&Math.abs(z-az)<0.01))
+            junction(bx,az,bw,aw); }); });
       const typeW=HUB_HOUSE_TYPES.reduce((a,t)=>a+t.w,0);
       const pickType=()=>{ let r=Math.random()*typeW; for(let i=0;i<HUB_HOUSE_TYPES.length;i++){ r-=HUB_HOUSE_TYPES[i].w; if(r<0) return i; } return 0; };
       const FENCE_L=1.49;                                                               // ölçeklenmiş çit parçası boyu (m)
       streets.forEach(([cx,cz,w,len,ry,pApt,reg])=>{
-        road(cx,cz,w,len,ry,w<4?0.029:0.03,w<4?-1:-2);
+        // Kavşaklarda bölünür; batı caddesi taş köprünün altında (x −71…−45, BX ± L) kesilir
+        roadRun(!!ry,ry?cz:cx,(ry?cx:cz)-len/2,(ry?cx:cz)+len/2,w,(ry&&cz===14.5&&cx<-60)?[[-71,-45]]:[]);
         const alongX=!!ry, ang=alongX?0:Math.PI/2;
         const P=(t,o)=>alongX?[cx+t,cz+o]:[cx+o,cz+t];                                  // sokak boyu t, dik ofset o → dünya
         for(let t=-len/2+6,i=0;t<len/2;t+=15,i++){ const s=i%2?1:-1, off=w/2+0.9;      // sokak lambaları
@@ -749,7 +780,7 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
           gRoof.computeVertexNormals(); gRoof.rotateY(Math.PI/2);
           fill(gUnit(),mHouse,houses,o=>{ p.set(o.x,0,o.z); sc.set(o.w,o.h,o.d); },["#f3e3c3","#e8d2b0","#f2f0ea","#d9c7a8","#efd9d0","#cfdcd6","#f1e7d0","#e0c9b6"]);
           fill(gRoof,M(0xffffff,{map:hubRoofTex(THREE),roughness:0.8}),houses,o=>{ p.set(o.x,o.h,o.z); sc.set(o.w*1.1,o.rh,o.d*1.1); },["#b4452f","#a63d2a","#c0573a","#8f3a28","#b85a3c","#9b4a35"]);
-          applyTone(isLightTheme());                                                     // yeni pencere malzemesi gece tonunu alsın
+          applyTone(sceneLightRef.current);                                                     // yeni pencere malzemesi gece tonunu alsın
         };
         // Apartmanlar: 4 ve 6 katlı (kat başına doku tekrarı doğru kalsın diye iki grup)
         const mTop=M(0x8d8a84,{roughness:0.95});
@@ -760,7 +791,9 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
 
       // Sokak lambaları (instanced): bulvar + çevre yolu + kasaba sokakları + köprü
       {const lp=[]; for(let z=5;z<=41;z+=6) [-3.3,3.3].forEach(x=>lp.push([x,z,x<0?0:Math.PI]));
-        for(let i=0;i<26;i++){ const u=i/26, p=ring.getPointAt(u), tg=ring.getTangentAt(u); const nx=-tg.z, nz=tg.x; lp.push([p.x+nx*3.1,p.z+nz*3.1,Math.atan2(-nx,-nz)+Math.PI/2]); }
+        for(let i=0;i<26;i++){ const u=i/26, p=ring.getPointAt(u), tg=ring.getTangentAt(u); const nx=-tg.z, nz=tg.x, lx=p.x+nx*3.1, lz=p.z+nz*3.1;
+          if(Math.abs(lx-ACAD_DOOR_X)<2.6&&lz>29&&lz<48) continue;                        // akademi giriş yolunun ağzında direk olmasın
+          lp.push([lx,lz,Math.atan2(-nx,-nz)+Math.PI/2]); }
         lp.push(...townLamps);
         const gPole=new THREE.CylinderGeometry(0.07,0.11,4,6).translate(0,2,0), gArm=new THREE.BoxGeometry(0.9,0.08,0.08).translate(0.42,3.95,0), gHead=new THREE.BoxGeometry(0.5,0.12,0.26).translate(0.82,3.88,0);
         const mk=(geo,mat,cast)=>{ const im=new THREE.InstancedMesh(geo,mat,lp.length); im.castShadow=cast; im.frustumCulled=false; const m4=new THREE.Matrix4(), q=new THREE.Quaternion(), s=new THREE.Vector3(1,1,1), p=new THREE.Vector3(), up=new THREE.Vector3(0,1,0);
@@ -956,7 +989,8 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
           const fm=M(0xffffff,{map:hubWhiteFacadeTex(THREE),roughness:0.55}); winMats.push(fm);
           const [wx,,wz]=g.position.toArray();
           flat(5.8,8.2,mPlaza,BX,0.05,0,g);                                                   // taş avlu
-          curbFrame(wx+BX-2.9,wz-4.1,wx+BX+2.9,wz+4.1,{w:[[-1.2+wz,1.6+wz]]});              // avlu bordürü (saha tarafı girişli)
+          curbFrame(wx+BX-2.9,wz-4.1,wx+BX+2.9,wz+4.1,{w:[[-1.2+wz,1.6+wz]],                // avlu bordürü (saha tarafı girişli)
+            s:[[ACAD_DOOR_X-1.8,ACAD_DOOR_X+1.8]]});                                           // + kapı önü: giriş yolu ağzı açık
           box(5,0.22,7,mConcrete,BX,0.16,0,g);                                                // kaide
           box(4,2.4,4.4,mWood,BX+0.2,1.47,-1,g);                                              // ahşap çekirdek
           box(4,2.4,2,mGlass,BX+0.2,1.47,2.2,g,{cast:false});                                 // cam lobi
@@ -972,25 +1006,85 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
           const sign=add(new THREE.PlaneGeometry(3.4,0.6),new THREE.MeshStandardMaterial({roughness:0.5,map:hubCanvasTex(THREE,512,90,(c,w,h)=>{
               c.fillStyle="#f8f7f3"; c.fillRect(0,0,w,h); c.fillStyle=col1; c.fillRect(0,0,14,h);
               c.fillStyle="#1f2937"; c.font="bold 40px sans-serif"; c.textBaseline="middle"; c.fillText("GENÇLİK AKADEMİSİ",34,h/2); })}),BX,5.85,3.42,g,{cast:false});
-          [[BX+3.3,-3.5],[BX+3.3,-1.2],[BX+3.3,1.2],[BX+3.3,3.5],[BX-1.5,4.6],[BX+1.5,4.6]].forEach(([x,z])=>shrub(wx+x,wz+z,0.45)); // avlu çalıları
+          [[BX+3.3,-3.5],[BX+3.3,-1.2],[BX+3.3,1.2],[BX+3.3,3.5],[BX-2.6,4.6],[BX+2.9,4.6]].forEach(([x,z])=>shrub(wx+x,wz+z,0.45)); // avlu çalıları (kapı önü yolun iki yanında)
         }
         const cn=new THREE.InstancedMesh(new THREE.ConeGeometry(0.12,0.3,8).translate(0,0.15,0),mCone,6); const m4=new THREE.Matrix4();
         for(let i=0;i<6;i++){ m4.makeTranslation(-2+i*0.8,0,-1.6); cn.setMatrixAt(i,m4); } cn.castShadow=true; g.add(cn);
       }
       // ═══ 5) KULÜP PLAZASI / YÖNETİM ═══
       {const g=G.admin, FL=4, TW=7, TH=14;
-        const cw=M(0xffffff,{map:hubCurtainTex(THREE,FL,6),metalness:0.7,roughness:0.15,envMapIntensity:1.3}); winMats.push(cw);
-        cw.userData.winTex=hubWindowLightTex(THREE,FL,6,0.6);
-        box(TW,TH,TW,cw,0,TH/2,-1.5,g);
-        // Kat çizgileri (döşeme bantları) + köşe kolonları + çatı
-        for(let f=1;f<=FL;f++) box(TW+0.25,0.16,TW+0.25,mWhite,0,f*TH/FL,-1.5,g,{cast:false});
-        [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([sx,sz])=>box(0.4,TH+0.4,0.4,mConcrete,sx*TW/2,(TH+0.4)/2,-1.5+sz*TW/2,g));
-        box(2.4,1,2,mSteelDark,1.2,TH+0.9,-2.5,g); box(TW-0.6,0.5,TW-0.6,mConcrete,0,TH+0.25,-1.5,g);
-        // Giriş cam sundurması
-        box(5,0.14,2.6,mGlass,0,3.2,3.3,g,{cast:false}); box(5.1,0.08,0.1,mSteel,0,3.25,4.6,g,{cast:false});
-        [-2.4,2.4].forEach(x=>add(new THREE.CylinderGeometry(0.07,0.07,3.2,8),mSteel,x,1.6,4.5,g));
-        // Kulüp amblemi (cephe)
-        const em=add(new THREE.PlaneGeometry(2.6,2.6),new THREE.MeshStandardMaterial({map:hubEmblemTex(THREE,col1,col2,ab),transparent:true,alphaTest:0.1,roughness:0.4,emissive:0xffffff,emissiveIntensity:0.08}),0,TH-2.4,2.03,g,{cast:false});
+        // Kule: 7×7×14 (konum/ölçek ve kamera/rozet hedefi aynı). Cam giydirme cephe hafif GÖMÜLÜ (IW), önünde
+        // antrasit metal kayıtlar (instanced), çıkıntılı kat kuşakları, köşe kolonları → gerçek cephe derinliği.
+        const CZ=-1.5, FZ=CZ+TW/2, IW=TW-0.3, FH=TH/FL;                                  // FZ: ön cephe yüzü (yerel z=2)
+        const cw=M(0xc9d3df,{map:hubCurtainTex(THREE,FL,6),metalness:0.8,roughness:0.1,envMapIntensity:1.4}); winMats.push(cw); // koyu yansıtıcı cam
+        cw.userData.winTex=hubWindowLightTex(THREE,FL,6,0.6);                           // gece: sıcak ofis ışıkları
+        box(IW,TH,IW,cw,0,TH/2,CZ,g);
+        const mFrame=M(0x2f353d,{metalness:0.75,roughness:0.35});                        // antrasit pencere çerçevesi
+        const mGold=M(0xd4a63a,{metalness:0.85,roughness:0.3});
+        // Dikey kayıtlar: 4 cephe × 5 ara kayıt, camın 0.12 önünde (pencere sütun sınırlarına hizalı)
+        {const pts=[]; for(let i=1;i<6;i++){ const t=-IW/2+i*IW/6;
+            pts.push([t,CZ+IW/2+0.07,0],[t,CZ-IW/2-0.07,0],[IW/2+0.07,CZ+t,1],[-IW/2-0.07,CZ+t,1]); }
+          const im=new THREE.InstancedMesh(new THREE.BoxGeometry(0.11,TH,0.16),mFrame,pts.length), m4=new THREE.Matrix4(), q=new THREE.Quaternion(), s=new THREE.Vector3(1,1,1), p=new THREE.Vector3(), up=new THREE.Vector3(0,1,0);
+          pts.forEach(([x,z,r],i)=>{ q.setFromAxisAngle(up,r?Math.PI/2:0); p.set(x,TH/2,z); im.setMatrixAt(i,m4.compose(p,q,s)); }); im.castShadow=false; im.receiveShadow=true; g.add(im); }
+        // Kat kuşakları (çıkıntılı silmeler) + antrasit alt kuşak + zemin kaidesi
+        for(let f=1;f<FL;f++){ box(TW+0.5,0.3,TW+0.5,mWhite,0,f*FH,CZ,g,{cast:false}); box(TW+0.34,0.1,TW+0.34,mFrame,0,f*FH-0.2,CZ,g,{cast:false}); }
+        box(TW+0.3,0.4,TW+0.3,mConcreteDark,0,0.2,CZ,g,{cast:false});
+        [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([sx,sz])=>box(0.45,TH+0.3,0.45,mConcrete,sx*TW/2,(TH+0.3)/2,CZ+sz*TW/2,g)); // köşe kolonları
+        [-1.75,1.75].forEach(x=>box(0.3,TH-2*FH,0.42,mWhite,x,2*FH+(TH-2*FH)/2,FZ+0.12,g,{cast:false}));             // ön cephe dikey kolonlar (atriyum üstü)
+        // ── Çatı: döşeme + parapet (altın denizlik ön yüzde) + asansör/merdiven kulesi + klima üniteleri ──
+        box(TW+0.2,0.3,TW+0.2,mConcrete,0,TH+0.15,CZ,g,{cast:false});
+        [-1,1].forEach(s=>{ box(TW+0.45,0.8,0.22,mWhite,0,TH+0.4,CZ+s*(TW/2+0.11),g); box(0.22,0.8,TW+0.45,mWhite,s*(TW/2+0.11),TH+0.4,CZ,g); });
+        box(TW+0.47,0.06,0.26,mGold,0,TH+0.83,FZ+0.11,g,{cast:false});
+        box(2.4,1.4,2,mConcrete,1.6,TH+1,CZ-2.2,g);
+        {const units=[[-1.9,CZ-1.6],[-1.9,CZ+0.2],[0.4,CZ+0.9]], m4=new THREE.Matrix4();
+          const hv=new THREE.InstancedMesh(new THREE.BoxGeometry(1.3,0.8,1.0),mSteel,units.length);
+          const fan=new THREE.InstancedMesh(new THREE.CylinderGeometry(0.32,0.32,0.06,14),mSteelDark,units.length*2);
+          units.forEach(([x,z],i)=>{ m4.makeTranslation(x,TH+0.7,z); hv.setMatrixAt(i,m4);
+            [-0.3,0.3].forEach((dx,k)=>{ m4.makeTranslation(x+dx,TH+1.13,z); fan.setMatrixAt(i*2+k,m4); }); });
+          hv.castShadow=true; g.add(hv); g.add(fan); }
+        // Tabela panosu (ön cephe üstü): altın çerçeve + kulüp renginde zemin, altın yazı (hafif ışıklı)
+        box(5.6,1.25,0.16,mGold,0,TH+1.35,FZ+0.3,g,{cast:false});                       // parapetin önünde (z>2.22)
+        {const nm=(clubRef.current||"KULÜP").toUpperCase();
+          add(new THREE.PlaneGeometry(5.3,1.0),new THREE.MeshStandardMaterial({roughness:0.45,emissive:0xffffff,emissiveIntensity:0.22,
+            map:hubCanvasTex(THREE,768,144,(c,w,h)=>{ c.fillStyle=col1; c.fillRect(0,0,w,h); c.fillStyle="rgba(0,0,0,.25)"; c.fillRect(0,0,w,h);
+              c.fillStyle="#e8c25a"; c.fillRect(0,h-10,w,4); c.fillRect(0,6,w,4);
+              let fs=74; c.font=`900 ${fs}px sans-serif`; while(c.measureText(nm).width>w-60&&fs>30){ fs-=4; c.font=`900 ${fs}px sans-serif`; }
+              c.textAlign="center"; c.textBaseline="middle"; c.fillStyle="#f3cf6a"; c.fillText(nm,w/2,h/2+3); })}),0,TH+1.35,FZ+0.39,g,{cast:false}); }
+        // ── Ana giriş: iki kat yüksekliğinde camlı atriyum + çıkıntılı kanopi + giriş sütunları ──
+        const AW=4.4, AD=1.3, AH=2*FH+0.1, AZ=FZ-0.15+AD/2, AF=FZ-0.15+AD;               // AF: atriyum ön yüzü
+        const mAtr=M(0xb7c3d1,{map:hubCurtainTex(THREE,2,4),metalness:0.85,roughness:0.08,envMapIntensity:1.5}); winMats.push(mAtr);
+        mAtr.userData.winTex=hubWindowLightTex(THREE,2,4,0.95);                         // gece: lobi tümüyle sıcak ışıklı
+        box(AW,AH,AD,mAtr,0,AH/2,AZ,g);
+        {const pts=[]; for(let i=0;i<=4;i++) if(i!==2) pts.push([-AW/2+i*AW/4,AF+0.05,0]);   // orta kayıt yok: kapı açıklığı [-1,1].forEach(s=>pts.push([s*(AW/2+0.05),AZ,1]));
+          const im=new THREE.InstancedMesh(new THREE.BoxGeometry(0.12,AH,0.12),mFrame,pts.length), m4=new THREE.Matrix4(), q=new THREE.Quaternion(), sc=new THREE.Vector3(1,1,1), p=new THREE.Vector3(), up=new THREE.Vector3(0,1,0);
+          pts.forEach(([x,z,r],i)=>{ q.setFromAxisAngle(up,r?Math.PI/2:0); p.set(x,AH/2,z); im.setMatrixAt(i,m4.compose(p,q,sc)); }); g.add(im); }
+        [FH,2.75].forEach(y=>box(AW+0.12,0.12,0.14,mFrame,0,y,AF+0.05,g,{cast:false}));  // ara kayıt + kapı başlığı
+        // Kapı: antrasit kasa + sıcak ışıklı çift cam kanat (gece yanar)
+        const mDoor=M(0x26303b,{metalness:0.6,roughness:0.15}); winMats.push(mDoor);
+        box(2.1,2.5,0.1,mFrame,0,0.3+1.25,AF+0.06,g,{cast:false});
+        [-0.48,0.48].forEach(x=>box(0.86,2.3,0.06,mDoor,x,0.3+1.17,AF+0.12,g,{cast:false}));
+        // Basamaklı giriş platformu (atriyum önü → çeşmeye kadar)
+        box(7.0,0.15,1.9,mConcrete,0,0.075,AF+0.95,g,{cast:false});                     // çeşme havuzundan (z≈5.15) önce biter
+        box(6.4,0.15,1.6,mConcrete,0,0.225,AF+0.8,g,{cast:false});
+        // Kanopi: atriyum üstünden ileri çıkan beyaz konsol + altın alın şeridi + gömme spotlar
+        const KD=3.6, KZ=FZ+KD/2;
+        box(6.6,0.3,KD,mWhite,0,AH+0.15,KZ,g);
+        box(6.62,0.1,0.06,mGold,0,AH+0.15,FZ+KD+0.01,g,{cast:false});
+        [-2.2,-0.75,0.75,2.2].forEach(x=>box(0.35,0.04,0.35,mLamp,x,AH-0.02,KZ+0.6,g,{cast:false}));
+        // Giriş sütunları (kaide + altın başlık bileziği)
+        {const gc=new THREE.CylinderGeometry(0.26,0.3,AH,16);
+          [-2.9,2.9].forEach(x=>{ const z=FZ+KD-0.95; box(0.75,0.3,0.75,mConcreteDark,x,0.15,z,g,{cast:false});
+            add(gc,mWhite,x,AH/2,z,g); add(new THREE.CylinderGeometry(0.31,0.31,0.22,16),mGold,x,AH-0.35,z,g,{cast:false}); }); }
+        // Giriş aydınlatması: kapı yanı aplikler + platform kenarı bollard lambaları
+        [-1.35,1.35].forEach(x=>box(0.16,0.42,0.1,mLamp,x,2.45,AF+0.1,g,{cast:false}));
+        {const gb=new THREE.CylinderGeometry(0.08,0.1,0.7,8), gl=new THREE.CylinderGeometry(0.1,0.1,0.12,8);
+          [[-3.4,AF+2.3],[3.4,AF+2.3],[-3.9,AF+0.5],[3.9,AF+0.5]].forEach(([x,z])=>{ add(gb,mSteelDark,x,0.35,z,g,{cast:false}); add(gl,mLamp,x,0.76,z,g,{cast:false}); }); }
+        // Bitki kutuları (antrasit beton saksı + yuvarlak çalı)
+        {const gp=new THREE.BoxGeometry(0.95,0.6,0.95), gs=new THREE.SphereGeometry(0.5,10,8), mPl=M(0x3f7d3a,{roughness:0.9});
+          [[-4.4,FZ+0.9],[4.4,FZ+0.9],[-4.4,FZ+2.4],[4.4,FZ+2.4]].forEach(([x,z])=>{ add(gp,mConcreteDark,x,0.3,z,g); const b=add(gs,mPl,x,0.85,z,g); b.scale.y=0.8; }); }
+        // Kulüp amblemi (cephe plaketi: kayıtların önünde, beyaz zemin panosu üstünde)
+        box(3.0,3.0,0.12,mWhite,0,TH-2.4,FZ+0.32,g,{cast:false});                       // kat kuşağı önü (z>2.25)
+        const em=add(new THREE.PlaneGeometry(2.6,2.6),new THREE.MeshStandardMaterial({map:hubEmblemTex(THREE,col1,col2,ab),transparent:true,alphaTest:0.1,roughness:0.4,emissive:0xffffff,emissiveIntensity:0.08}),0,TH-2.4,FZ+0.40,g,{cast:false});
         em.userData.emblem=true;
         // Çeşme
         add(new THREE.CylinderGeometry(1.9,2.05,0.5,28),mConcrete,0,0.25,7.2,g);
@@ -1329,7 +1423,7 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
 
       focus(null); sph.az=tsph.az; sph.el=tsph.el; sph.d=tsph.d; camLook.copy(tgtLook);
       apiRef.current={focus,applyTone,sel:null,setPaused:p=>{ if(p) stop(); else start(); }};
-      applyTone(isLightTheme());
+      applyTone(sceneLightRef.current);
       shadowDirty();
       start();
       setReady(true);
@@ -1369,8 +1463,8 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
     };
   },[]);
 
-  // Tema değişimi → sahne tonu
-  useEffect(()=>{ if(apiRef.current) apiRef.current.applyTone(light); },[light,ready]);
+  // Sahne modu değişimi → sahne tonu (UI temasından bağımsız)
+  useEffect(()=>{ if(apiRef.current) apiRef.current.applyTone(sceneLight); },[sceneLight,ready]);
   // 3D maç / modal açılınca kampüs render döngüsü duraklar, kapanınca devam eder
   useEffect(()=>{ if(apiRef.current&&apiRef.current.setPaused) apiRef.current.setPaused(paused); },[paused,ready]);
   // Seçim → kamera odak
@@ -1422,7 +1516,7 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
 
   return(
     <div ref={hostRef} style={{flex:1,position:"relative",overflow:"hidden",minHeight:0,
-      background:light?"linear-gradient(180deg,#bfe3ff,#e8f5ff)":"linear-gradient(180deg,#071226,#0a1a33)"}}>
+      background:sceneLight?"linear-gradient(180deg,#bfe3ff,#e8f5ff)":"linear-gradient(180deg,#071226,#0a1a33)"}}>
       {!ready&&!failed&&<div style={{position:"absolute",inset:0,display:"flex",alignItems:"center",justifyContent:"center",
         fontSize:".6rem",color:C.dim}}>Kampüs yükleniyor…</div>}
       {failed&&<div style={{position:"absolute",top:12,left:64,right:12,fontSize:".55rem",color:C.dim}}>
@@ -1430,18 +1524,25 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
 
       {/* Kulüp adı */}
       <div style={{position:"absolute",top:10,left:62,zIndex:2,pointerEvents:"none",
-        fontSize:".7rem",fontWeight:900,letterSpacing:2,color:light?"#0f172a":"#f8fafc",
-        textShadow:light?"0 1px 0 rgba(255,255,255,.7)":"0 1px 6px rgba(0,0,0,.6)",fontFamily:"'Barlow Condensed',sans-serif"}}>
+        fontSize:".7rem",fontWeight:900,letterSpacing:2,color:sceneLight?"#0f172a":"#f8fafc",
+        textShadow:sceneLight?"0 1px 0 rgba(255,255,255,.7)":"0 1px 6px rgba(0,0,0,.6)",fontFamily:"'Barlow Condensed',sans-serif"}}>
         {clubName.toUpperCase()} · KAMPÜS</div>
+
+      {/* Sahne gündüz/akşam anahtarı (yalnız 3D kampüs) */}
+      {ready&&<button onClick={()=>setSceneLight(v=>!v)} title={sceneLight?"Akşam moduna geç":"Gündüz moduna geç"}
+        style={{position:"absolute",top:8,right:8,zIndex:3,width:34,height:34,borderRadius:"50%",cursor:"pointer",padding:0,
+          display:"flex",alignItems:"center",justifyContent:"center",fontSize:"1rem",
+          background:sceneLight?"rgba(255,255,255,.85)":"rgba(10,22,45,.8)",border:`1.5px solid ${sceneLight?"rgba(15,23,42,.18)":"rgba(148,180,230,.35)"}`,
+          boxShadow:"0 3px 10px rgba(0,0,0,.25)"}}>{sceneLight?"🌙":"☀️"}</button>}
 
       {/* Yüzen rozetler */}
       {ready&&HUB_FACILITIES.map(f=>(
         <div key={f.id} ref={el=>{badgeRefs.current[f.id]=el;}} onClick={()=>setSel(f.id)}
           style={{position:"absolute",left:0,top:0,zIndex:2,display:"none",alignItems:"center",gap:4,cursor:"pointer",
             padding:"3px 8px 3px 4px",borderRadius:14,whiteSpace:"nowrap",
-            background:sel===f.id?f.col:(light?"rgba(255,255,255,.92)":"rgba(10,22,45,.85)"),
+            background:sel===f.id?f.col:(sceneLight?"rgba(255,255,255,.92)":"rgba(10,22,45,.85)"),
             border:`1.5px solid ${f.col}`,boxShadow:"0 3px 10px rgba(0,0,0,.25)",
-            color:sel===f.id?"#fff":(light?"#0f172a":"#f8fafc"),fontSize:".5rem",fontWeight:800,willChange:"transform"}}>
+            color:sel===f.id?"#fff":(sceneLight?"#0f172a":"#f8fafc"),fontSize:".5rem",fontWeight:800,willChange:"transform"}}>
           <span style={{fontSize:".7rem"}}>{f.icon}</span>{f.name}
         </div>
       ))}

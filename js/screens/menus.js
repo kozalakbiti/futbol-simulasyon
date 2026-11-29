@@ -688,7 +688,7 @@ function OnboardingScreen({onComplete, onBack}){
         }}>
           <div style={{fontSize:"1.4rem",marginBottom:4}}>{STEP_ICONS[step]}</div>
           <div style={{fontSize:".88rem",fontWeight:800,color:C.wh,letterSpacing:.5}}>{STEP_TITLES[step]}</div>
-          {step===0&&<div style={{fontSize:".54rem",color:"rgba(255,215,0,.6)",marginTop:3}}>
+          {step===0&&<div style={{fontSize:".54rem",color:isLightTheme()?"#92400e":"rgba(255,215,0,.85)",fontWeight:isLightTheme()?700:400,marginTop:3}}>
             Şampiyonluğa giden yolculuğun başlıyor ✨
           </div>}
         </div>
@@ -701,10 +701,10 @@ function OnboardingScreen({onComplete, onBack}){
             <div style={{textAlign:"center",padding:"8px 0"}}>
               {/* Animasyonlu özellik kartları */}
               {[
-                {icon:"⚽",title:"4000+ Oyuncu",desc:"Gerçek ligler, gerçekçi transferler",color:"#30e070"},
+                {icon:"⚽",title:"4500+ Oyuncu",desc:"Gerçek ligler, gerçekçi transferler",color:"#30e070"},
                 {icon:"📋",title:"Derin Taktik",desc:"Formasyon, pressing, özel direktifler",color:"#4da6ff"},
                 {icon:"🏆",title:"Çok Modlu Kariyer",desc:"Lig, Kupa, Avrupa — hepsi bir arada",color:"#ffd700"},
-                {icon:"🌍",title:"9 Lig",desc:"Türkiye, İngiltere, İspanya ve daha fazlası",color:"#ff6b6b"},
+                {icon:"🌍",title:"10 Lig",desc:"Türkiye ve İngiltere (2'şer lig), İspanya, İtalya, Almanya, Fransa, Portekiz, Hollanda + Avrupa kupaları",color:"#ff6b6b"},
               ].map((f,i)=>(
                 <div key={i} style={{
                   display:"flex",alignItems:"center",gap:12,
@@ -727,7 +727,8 @@ function OnboardingScreen({onComplete, onBack}){
                 marginTop:12,padding:"10px 14px",
                 background:"linear-gradient(135deg,rgba(255,215,0,.1),rgba(255,215,0,.05))",
                 border:"1px solid rgba(255,215,0,.25)",
-                borderRadius:10,fontSize:".56rem",color:"rgba(255,215,0,.85)",lineHeight:1.6
+                borderRadius:10,fontSize:".56rem",lineHeight:1.6,
+                color:isLightTheme()?"#1e3a8a":"rgba(255,215,0,.9)",fontWeight:isLightTheme()?700:400
               }}>
                 🚀 Tamamen ücretsiz · İnternet gerektirmez · Kayıtlar cihazda saklanır
               </div>
