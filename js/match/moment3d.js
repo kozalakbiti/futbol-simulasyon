@@ -3748,7 +3748,7 @@ function createMoment3DController(api,cfg){
 }
 
 // 3D kilit an sahnesi + arayüz. onFallback(msg): sahne açılamadı (sonuç hesaplanmadan önce).
-function Moment3DStage({moment,mates,myStr,oppStr,oppGkOvr,homeShare,kitColors,venue,onResolve,onFallback}){
+function Moment3DStage({moment,mates,myStr,oppStr,oppGkOvr,homeShare,kitColors,venue,onResolve,onFallback,onCtrl}){
   const {config,player,min}=moment;
   const coarse=(()=>{ try{ return !!(window.matchMedia&&window.matchMedia("(pointer: coarse)").matches); }catch(e){ return false; } })();
   const [ready,setReady]=useState(false);
@@ -3761,7 +3761,7 @@ function Moment3DStage({moment,mates,myStr,oppStr,oppGkOvr,homeShare,kitColors,v
   const timersRef=useRef([]), outcomeRef=useRef(null), resolvedRef=useRef(false), shownRef=useRef(false);
   const timeBarRef=useRef(null), powerRef=useRef(null), sbRef=useRef(null), spotRef=useRef(null), pullRef=useRef(null), tailRef=useRef(null), frameRef=useRef({w:-1,p:-2});
   const rootRef=useRef(null);
-  const cbRef=useRef(null); cbRef.current={onResolve,onFallback};
+  const cbRef=useRef(null); cbRef.current={onResolve,onFallback,onCtrl};
 
   const later=(ms,fn)=>{ const id=setTimeout(fn,ms); timersRef.current.push(id); return id; };
 
@@ -3861,6 +3861,8 @@ function Moment3DStage({moment,mates,myStr,oppStr,oppGkOvr,homeShare,kitColors,v
         onOutcome:(o)=>{ outcomeRef.current=o; if(o&&o.act==="offside") setOffBanner(true); later(o&&o.goalScored?8500:6500,()=>handlersRef.current.showResult()); },
         onAnimEnd:()=>handlersRef.current.showResult(),
       });
+      // İsteğe bağlı (Uygulamalı 3D Eğitim): denetleyici + sahne API'si salt okunur durum takibi için
+      try{ cbRef.current.onCtrl&&cbRef.current.onCtrl(ctrlRef.current,api); }catch(e){ console.error("[3D kilit an] onCtrl",e); }
       setReady(true);
     }catch(e){
       console.error("[3D kilit an] kurulum hatası",e);
@@ -4161,7 +4163,7 @@ function InteractiveMoment3D(props){
   );
   return(
     <Moment3DStage key={st.n} moment={props.moment} mates={props.mates} myStr={props.myStr} oppStr={props.oppStr} oppGkOvr={props.oppGkOvr} homeShare={props.homeShare}
-      kitColors={props.kitColors} venue={props.venue} onResolve={props.onResolve}
+      kitColors={props.kitColors} venue={props.venue} onResolve={props.onResolve} onCtrl={props.onCtrl}
       onFallback={()=>setSt(s=>s.n<1?{n:s.n+1,ok:true}:{n:s.n,ok:false})}/>
   );
 }

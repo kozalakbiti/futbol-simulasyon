@@ -50,6 +50,7 @@ const TUTORIAL_STEPS=[
 function TutorialOverlay({onClose,clubName}){
   const [open,setOpen]=useState(0);          // açık kart (tek seferde bir)
   const [showMatchTut,setShowMatchTut]=useState(false);
+  const [showTraining,setShowTraining]=useState(false);   // Uygulamalı 3D Eğitim (isteğe bağlı)
   const lt=isLightTheme();
   const T={
     title:lt?"#0b1220":"#f3f7ff",
@@ -106,6 +107,12 @@ function TutorialOverlay({onClose,clubName}){
                         background:"linear-gradient(135deg,#1a6ed8,#2485ff)",boxShadow:"0 4px 16px rgba(36,133,255,.35)"}}>
                         ▶ 3D Maç Öğreticisini Tekrar Göster</button>
                     )}
+                    {c.match3d&&typeof Training3D==="function"&&(
+                      <button onClick={()=>setShowTraining(true)} style={{marginTop:8,width:"100%",padding:"10px 0",minHeight:40,
+                        borderRadius:10,border:"none",cursor:"pointer",fontFamily:"inherit",fontSize:".6rem",fontWeight:800,color:"#fff",
+                        background:"linear-gradient(135deg,#1a8449,#2ecc71)",boxShadow:"0 4px 16px rgba(46,204,113,.35)"}}>
+                        🎓 Uygulamalı 3D Eğitimi Başlat</button>
+                    )}
                   </div>
                 )}
               </div>
@@ -118,6 +125,7 @@ function TutorialOverlay({onClose,clubName}){
       <button onClick={onClose} style={{marginTop:14,background:"none",border:"none",color:T.skip,fontSize:".52rem",
         fontWeight:600,cursor:"pointer",fontFamily:"inherit",letterSpacing:1}}>Rehberi Kapat</button>
       {showMatchTut&&<MatchTutorial3D zIndex={9100} onClose={()=>setShowMatchTut(false)}/>}
+      {showTraining&&<Training3D onExit={()=>setShowTraining(false)}/>}
     </div>
   );
 }
