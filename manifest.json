@@ -1,0 +1,12 @@
+{
+  "name": "Club Manager: Glory Road",
+  "short_name": "Glory Road",
+  "description": "Kurgusal futbol menajerlik oyunu",
+  "lang": "tr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#02050c",
+  "background_color": "#010611"
+}

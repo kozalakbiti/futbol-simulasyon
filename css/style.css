@@ -4,6 +4,8 @@ html {
   height: 100%;
   height: -webkit-fill-available;
   background: #010611;
+  overscroll-behavior: none;
+  touch-action: manipulation;
 }
 body {
   min-height: 100%;

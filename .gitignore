@@ -1,0 +1,9 @@
+# İşletim sistemi
+.DS_Store
+Thumbs.db
+
+# Claude Code yerel çalışma dosyaları
+.claude/
+
+# Günlükler
+*.log
