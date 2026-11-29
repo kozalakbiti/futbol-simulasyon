@@ -1384,14 +1384,14 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
   const card=()=>{
     if(!F) return null;
     let body=null, acts=null;
-    if(F.id==="stadium"){ body=<>{stat("Seyirci",`%${fans?.attendance??0}`)}{stat("Taraftar Mutluluğu",`%${fans?.happiness??0}`,C.grn2)}{stat("Bütçe",fmtSal(transferBudget),C.gd)}</>; acts=[go("finans","Finans & Stadyum")]; }
+    if(F.id==="stadium"){ body=<>{stat("Seyirci",`%${fans?.attendance??0}`)}{stat("Taraftar Mutluluğu",`%${fans?.happiness??0}`,C.grn2)}{stat("Transfer Bütçesi",fmtBudgetK(transferBudget),transferBudget<0?C.red2:C.gd)}</>; acts=[go("finans","Finans & Stadyum")]; }
     if(F.id==="training"){ body=<>{stat("Kadro",`${squad.length} oyuncu`)}{stat("Ort. Kondisyon",`%${avgFit}`,avgFit>=70?C.grn2:C.gd)}{stat("Sonraki Rakip",nextFix?nextFix.opp:"—")}</>; acts=[go("antrenman","Antrenman"),go("formasyon","Formasyon")]; }
     if(F.id==="fitness"){ const tired=squad.filter(p=>(p.fatigue||0)>=30).length;
       body=<>{stat("Ort. Kondisyon",`%${avgFit}`,avgFit>=70?C.grn2:C.gd)}{stat("Yorgun",`${tired} oyuncu`,tired?C.gd:C.grn2)}{stat("Kadro",`${squad.length} oyuncu`)}</>; acts=[go("antrenman","Kondisyon Antrenmanı")]; }
     if(F.id==="medical"){ body=<>{stat("Sakat",injured.length,injured.length?C.red2:C.grn2)}{stat("Ort. Kondisyon",`%${avgFit}`,avgFit>=70?C.grn2:C.gd)}
       <div style={{flexBasis:"100%",fontSize:".5rem",color:C.dim}}>{injured.length?injured.slice(0,4).map(p=>`${p.n} (${p.injured} hf)`).join(" · "):"Kadroda sakat oyuncu yok."}</div></>; acts=[go("kadro","Kadro Durumu")]; }
     if(F.id==="academy"){ body=<>{stat("Altyapı",`${youth.length} oyuncu`)}{stat("En Yetenekli",topYouth?`${topYouth.n}`:"—",C.pur2)}{stat("En Yüksek POT",topYouth?topYouth.pot:"—",C.pur2)}</>; acts=[go("yetenek","Altyapı")]; }
-    if(F.id==="admin"){ body=<>{stat("İtibar",rep?rep.pts:0,C.gd)}{stat("Taraftar Güveni",`%${fans?.trust??0}`)}{stat("Transfer Bütçesi",fmtSal(transferBudget),C.grn2)}</>; acts=[go("transfer","Transfer"),go("taraftar","İlişkiler")]; }
+    if(F.id==="admin"){ body=<>{stat("İtibar",rep?rep.pts:0,C.gd)}{stat("Taraftar Güveni",`%${fans?.trust??0}`)}{stat("Transfer Bütçesi",fmtBudgetK(transferBudget),transferBudget<0?C.red2:C.grn2)}</>; acts=[go("transfer","Transfer"),go("taraftar","İlişkiler")]; }
     return(
       <div className="fade-in-up" style={{position:"absolute",left:62,right:8,bottom:8,zIndex:3,
         background:light?"rgba(255,255,255,.72)":"rgba(10,22,45,.66)",backdropFilter:"blur(8px) saturate(1.3)",WebkitBackdropFilter:"blur(8px) saturate(1.3)",border:`1px solid ${light?"rgba(255,255,255,.65)":"rgba(148,180,230,.22)"}`,borderTop:`3px solid ${F.col}`,borderRadius:12,

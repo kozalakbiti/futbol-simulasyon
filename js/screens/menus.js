@@ -860,7 +860,7 @@ function OnboardingScreen({onComplete, onBack}){
                 )}
                 {leagueTeams.map(t=>{
                   // Bu takımın DB'deki oyuncu sayısını hesapla
-                  const dbCount=DB.filter(p=>p.club===t.n).length;
+                  const dbCount=Math.min(32,DB.filter(p=>p.club===t.n).length); // yüklenecek gerçek kadro (max 32)
                   const tComp=euroPreviewComp(t.n);
                   const tInCL=tComp==="CL", tInUEFA=tComp==="UEFA", tInCON=tComp==="CON";
                   return(
@@ -950,7 +950,7 @@ function OnboardingScreen({onComplete, onBack}){
                 </div>
                 {/* Kadro kaynağı */}
                 {(()=>{
-                  const dbCount=selectedTeam?DB.filter(p=>p.club===selectedTeam.n).length:0;
+                  const dbCount=selectedTeam?Math.min(32,DB.filter(p=>p.club===selectedTeam.n).length):0;
                   return dbCount>=11?(
                     <div style={{marginTop:6,fontSize:".44rem",color:"rgba(46,204,113,.7)",fontWeight:700}}>
                       ✓ {dbCount} oyuncu DB'den yükleniyor

@@ -1,6 +1,27 @@
 // ═══════════════════════════════════════════════════════════════
 // ANA UYGULAMA
 // ═══════════════════════════════════════════════════════════════
+// ── AI kulüp transfer sınırları ──────────────────────────────────
+// OVR tavanı: kulüp gücü (ilk 11 OVR ortalaması) + 8. Bütçe (M€): kulüp gücüne göre.
+// Serbest oyuncu imza maliyeti piyasa değerinin %25'i (imza parası + maaş yükü).
+const AI_OVR_HEADROOM=8;
+const aiBudgetForStr=(str)=>str>=84?80:str>=78?50:str>=72?30:str>=66?18:str>=60?10:6;
+const aiTransferCost=(p)=>(p.st==="free"||p.club==="Serbest")?Math.round((p.val||0)*0.25*10)/10:(p.val||0);
+const aiCanSign=(clubStr,p,budgetLeft)=>{
+  const s=Number(clubStr)||65;
+  if((p.ovr||60)>s+AI_OVR_HEADROOM) return false;
+  if(budgetLeft!=null&&aiTransferCost(p)>Math.max(0,budgetLeft)) return false;
+  return true;
+};
+// Oyuncu listesinden kulüp başına ilk 11 OVR ortalaması
+const aiStrFromPlayers=(list)=>{
+  const by={};
+  list.forEach(p=>{ if(p&&p.club&&p.club!=="Serbest"&&p.st!=="free") (by[p.club]=by[p.club]||[]).push(p.ovr||0); });
+  const out={};
+  Object.keys(by).forEach(c=>{ const a=by[c].sort((x,y)=>y-x).slice(0,11); out[c]=Math.round(a.reduce((s,v)=>s+v,0)/a.length); });
+  return out;
+};
+
 function App(){
   useThemeMode(); // Gece/Gündüz değişince tüm ağaç yeniden render olur
   const [page,setPage]=useState("merkez");
@@ -283,7 +304,8 @@ function App(){
       setSpent(p=>p+delta);
       setTransferBudget(p=>p-delta); // Negatife düşebilir — sezon sonu hesaplanır
     }
-    if(type==="sell")      {setIncome(p=>p+delta);setTransferBudget(p=>p+Math.round(delta*0.5));setWageBudget(p=>p+Math.round(delta*0.5));}
+    // Satış geliri (K€) eksiksiz transfer bütçesine eklenir → genel bütçe (transfer+maaş) da aynı miktarda artar
+    if(type==="sell")      {setIncome(p=>p+delta);setTransferBudget(p=>p+Math.round(delta));}
     if(type==="stadyum")   setFStadyum(p=>p+delta);
     if(type==="forma")     setFFOrma(p=>p+delta);
     if(type==="yayin")     setFYayin(p=>p+delta);
@@ -311,7 +333,7 @@ function App(){
       setTransferBudget(p=>p+Math.round(delta*0.5));
       setWageBudget(p=>p+Math.round(delta*0.5));
     }
-    // sell: already handled above (split 50/50 between transferBudget and wageBudget)
+    // sell: yukarıda — tamamı transferBudget'a
     setWeeklyLog(p=>[{week:0,type,amount:delta,desc},...p].slice(0,50));
     // Transfer yasağı kaldırma kontrolü — gelir/satış sonrası bütçe artıya geçti mi?
     if(["sell","stadyum","forma","yayin","sponsorluk","sponsor_payout","ligOdeme","kupaPrim","salary_remove","salary_annual","coach_salary"].includes(type)){
@@ -535,10 +557,15 @@ function App(){
   };
   // Birebir itibar değişimi: 0 puan → Son Hareketler'e satır eklenmez
   const updateRepExact=(delta,reason)=>{
-    const d=Math.round(Number(delta)||0);
-    if(d===0) return;
+    const raw=Number(delta)||0;
+    if(raw===0) return;
     setRep(prev=>{
-      const npts=Math.max(0,Math.min(100,(prev.pts||0)+d));
+      // Kademeli zorluk (işlem anındaki itibara göre):
+      // <70: kazanç ×1 · kayıp ×1 | 70–84: kazanç ×0.5 · kayıp ×1 | 85+: kazanç ×0.5 · kayıp ×1.5
+      const cur=prev.pts||0;
+      const mult=raw>0?(cur>=70?0.5:1):(cur>=85?1.5:1);
+      const d=Math.sign(raw)*Math.max(1,Math.round(Math.abs(raw)*mult)); // en az ±1
+      const npts=Math.max(0,Math.min(100,cur+d));
       if(npts===prev.pts) return prev;
       const entry={reason,delta:npts-prev.pts,pts:npts,date:new Date().toLocaleDateString("tr-TR")};
       return{...prev,pts:npts,history:[entry,...(prev.history||[])].slice(0,30)};
@@ -774,7 +801,10 @@ function App(){
         const slLen=slTable.length;
         const slRelIds=new Set(slTable.slice(Math.max(0,slLen-3)).filter(t=>!t.me).map(t=>t.n));
         const tffPromoIds=new Set(tffTable.slice(0,3).filter(t=>!t.me).map(t=>t.n));
-        const newBudget=(str)=>str>=84?80:str>=78?50:str>=72?30:str>=66?18:str>=60?10:6;
+        const newBudget=aiBudgetForStr;
+        // Gerçek kadro gücü (ilk 11) — sezon içi str kaymasını gerçek kadroya geri çek (2. sezon enflasyonu önlenir)
+        const realStr=aiStrFromPlayers(db||[]);
+        const syncStr=t=>{ const r=realStr[t.n]; return r?Math.min(r+3,Math.round(r*0.7+(t.str||r)*0.3)):t.str; };
         // İngiltere terfi/düşme (lig ve str güncellenir; puanlar aşağıda sıfırlanır)
         return applyEngSwaps(prev.teams).map(t=>{
           if(t.me) return{...t,...basePts,lg:newLg};
@@ -788,7 +818,8 @@ function App(){
           }
           // Normal sezon başı: bütçeyi yenile + str bazlı hafif bütçe artışı (önceki satışlardan gelir)
           const sellingIncome=Math.round((t.spent||0)*0.3); // önceki transferlerin yüzde 30'u geri döner
-          return{...t,...basePts,budget:newBudget(t.str)+sellingIncome,spent:0};
+          const s2=syncStr(t);
+          return{...t,...basePts,str:s2,budget:newBudget(s2)+sellingIncome,spent:0};
         });
       })(),
       results:[],fixture:allFix,form:[],rankHistory:[],
@@ -975,8 +1006,13 @@ function App(){
       const aiClubs=Object.keys(clubCounts).filter(c=>c&&c!=="Serbest"&&c!=="FC Yildiz");
 
       // Kulüp str'lerini season.teams'den al
-      const clubStr={};
-      season.teams.forEach(t=>{ if(t.n&&!t.me) clubStr[t.n]=t.str||65; });
+      // Gerçek kadro gücü (ilk 11) — season.teams'te olmayan diğer lig kulüpleri de dahil
+      const clubStr=aiStrFromPlayers(survived);
+      season.teams.forEach(t=>{ if(t.n&&!t.me&&clubStr[t.n]==null) clubStr[t.n]=t.str||65; });
+      // Kulüp başına yaz dönemi transfer bütçesi (M€)
+      const aiBudgetLeft={};
+      const budgetOf=c=>{ if(aiBudgetLeft[c]==null) aiBudgetLeft[c]=aiBudgetForStr(clubStr[c]||65); return aiBudgetLeft[c]; };
+      const spendOf=(c,p)=>{ aiBudgetLeft[c]=budgetOf(c)-aiTransferCost(p); };
 
       // Her free oyuncu için AI imzalama şansı — ovr + kulüp itibarına göre
       allFree.forEach(p=>{
@@ -984,11 +1020,8 @@ function App(){
 
         if(Math.random()<0.92*ageP && aiClubs.length>0){
           // OVR 80+ oyuncular sadece str>=70 kulüplere gidebilir (düşük ihtimalle de olsa)
-          const eligibleClubs = p.ovr>=80
-            ? aiClubs.filter(c=>(clubStr[c]||65)>=70)  // güçlü kulüpler
-            : p.ovr>=70
-            ? aiClubs.filter(c=>(clubStr[c]||65)>=55)  // orta kademe+
-            : aiClubs; // herkes
+          // Kulüp gücü + 8 OVR tavanı ve bütçe kontrolü (zayıf kulübe yıldız gitmez)
+          const eligibleClubs = aiClubs.filter(c=>aiCanSign(clubStr[c]||65,p,budgetOf(c)));
 
           if(eligibleClubs.length===0){ remainingFree.push(p); return; }
 
@@ -1010,6 +1043,7 @@ function App(){
           let r=Math.random()*totalW;
           const pick=weighted.find(x=>{ r-=x.w; return r<=0; })||weighted[weighted.length-1];
           const club=pick.c;
+          spendOf(club,p);
           const clubLg=survived.find(x=>x.club===club)?.lg||"Elit Lig";
           remainingFree.push({...p, club, lg:clubLg, st:"contracted", ct:1+Math.floor(Math.random()*3)});
         } else {
@@ -1024,14 +1058,18 @@ function App(){
       const SQ_MIN=18, SQ_MAX=32, SQ_SOFT=28, GK_MIN=2;
       const aiTeams=INIT_TEAMS.filter(t=>!t.me&&t.n&&t.n!==clubName).map(t=>{
         const live=_seasonTeamsSnap.find(t2=>t2.n===t.n);
-        return {n:t.n, lg:t.lg, str:live?.str||t.str||65};
+        return {n:t.n, lg:t.lg, str:clubStr[t.n]||live?.str||t.str||65};
       });
-      const sqCount={}, gkCount={};
-      aiTeams.forEach(t=>{ sqCount[t.n]=0; gkCount[t.n]=0; });
+      // Mevki grupları — eksilen mevkiler öncelikli doldurulur
+      const POS_GRP=pos=>pos==="GK"?"GK":["CB","LB","RB","LWB","RWB"].includes(pos)?"DEF":["CDM","CM","CAM","LM","RM"].includes(pos)?"MID":"FWD";
+      const GRP_MIN={GK:2,DEF:6,MID:6,FWD:4};
+      const sqCount={}, gkCount={}, grpCount={};
+      aiTeams.forEach(t=>{ sqCount[t.n]=0; gkCount[t.n]=0; grpCount[t.n]={GK:0,DEF:0,MID:0,FWD:0}; });
       remainingFree.forEach(p=>{
         if(p.st!=="free"&&sqCount[p.club]!==undefined){
           sqCount[p.club]++;
           if(p.pos==="GK") gkCount[p.club]++;
+          grpCount[p.club][POS_GRP(p.pos)]++;
         }
       });
       const isFreeP=p=>p.st==="free"||p.club==="Serbest";
@@ -1040,6 +1078,8 @@ function App(){
         remainingFree[idx]={...p, club:t.n, lg:t.lg, st:"contracted", ct:1+Math.floor(Math.random()*3)};
         sqCount[t.n]++;
         if(p.pos==="GK") gkCount[t.n]++;
+        grpCount[t.n][POS_GRP(p.pos)]++;
+        spendOf(t.n,p);
       };
       // Takım gücüne en uygun serbest oyuncuyu bul (OVR ≈ str-4); onlyGK ile kaleci
       const bestFreeFor=(t,onlyGK)=>{
@@ -1049,9 +1089,11 @@ function App(){
           const p=remainingFree[i];
           if(!isFreeP(p)) continue;
           if(onlyGK&&p.pos!=="GK") continue;
-          // Güçlü oyuncular zayıf kulübe düşmez
-          if(p.ovr>=80&&t.str<70) continue;
-          const d=Math.abs((p.ovr||60)-target);
+          // Kulüp gücü + 8 OVR tavanı ve bütçe: güçlü oyuncular zayıf kulübe düşmez
+          if(!aiCanSign(t.str,p,Math.max(1,budgetOf(t.n)))) continue; // min kadro için ucuz imza her zaman mümkün
+          const g=POS_GRP(p.pos);
+          const short=(grpCount[t.n][g]||0)<GRP_MIN[g];
+          const d=Math.abs((p.ovr||60)-target)-(short?6:0);
           if(d<bestD){ bestD=d; best=i; }
         }
         return best;
@@ -1081,7 +1123,7 @@ function App(){
           const p=remainingFree[i];
           // Kadrosu 28'in altında, oyuncunun seviyesine uygun (±12) AI kulüp; en küçük kadro öncelikli
           const cands=aiTeams.filter(t=>sqCount[t.n]<SQ_SOFT&&sqCount[t.n]<SQ_MAX
-            &&Math.abs((p.ovr||60)-(t.str-4))<=12&&!(p.ovr>=80&&t.str<70));
+            &&Math.abs((p.ovr||60)-(t.str-4))<=12&&aiCanSign(t.str,p,budgetOf(t.n)));
           if(cands.length>0){
             cands.sort((a,b)=>sqCount[a.n]-sqCount[b.n]);
             signTo(i,cands[0]);
@@ -1140,12 +1182,13 @@ function App(){
     // Pending satışları sezon sonunda tamamla (bir sonraki sezon kaybolmasın)
     if(pendingSquad.length>0){
       const pendingSells=pendingSquad.filter(x=>x.type==="sell");
-      pendingSells.forEach(({player:p})=>{
+      pendingSells.forEach(({player:p,val:agreedM})=>{
         setSquad(sq=>sq.filter(pl=>pl.id!==p.id));
         removePlayerFromCoaches(p.id);
         rebuildLineupAfterRemove(p.id);
-        const sellK=Math.round((p.val||0)*1000);
-        if(sellK>0) updateFinans(sellK,"sell",`Satış: ${p.n} (${p.val}M€)`);
+        const feeM=agreedM!=null?agreedM:(p.val||0); // anlaşılan bonservis (M€)
+        const sellK=Math.round(feeM*1000);
+        if(sellK>0) updateFinans(sellK,"sell",`Satış: ${p.n} (${feeM}M€)`);
         updateFinans(p.sal||20,"salary_remove",`Maaş azaldı: ${p.n}`);
         addNews({type:"transfer_out",player:p.n,club:"FC Yildiz",val:p.val,
           detail:`✅ Sezon sonu satış tamamlandı · ${p.pos} · ${p.ovr} OVR`,
@@ -2375,12 +2418,13 @@ function App(){
           detail:"✅ Transfer sezonu açıldı, kadroya katıldı · "+player.pos+"·OVR"+player.ovr,
           date:new Date().toLocaleDateString("tr-TR")});
       });
-      sells.forEach(({player:p})=>{
+      sells.forEach(({player:p,val:agreedM})=>{
         setSquad(sq=>sq.filter(pl=>pl.id!==p.id));
         removePlayerFromCoaches(p.id);
         rebuildLineupAfterRemove(p.id);
-        const sellK=Math.round((p.val||0)*1000);
-        if(sellK>0) updateFinans(sellK,"sell",`Satış: ${p.n} (${p.val}M€)`);
+        const feeM=agreedM!=null?agreedM:(p.val||0); // anlaşılan bonservis (M€)
+        const sellK=Math.round(feeM*1000);
+        if(sellK>0) updateFinans(sellK,"sell",`Satış: ${p.n} (${feeM}M€)`);
         updateFinans(p.sal||20,"salary_remove",`Maaş azaldı: ${p.n}`);
         addNews({type:"transfer_out",player:p.n,club:"FC Yildiz",val:p.val,
           detail:"✅ Transfer sezonu açıldı, satış gerçekleşti · "+p.pos+"·OVR"+p.ovr,
@@ -2778,10 +2822,12 @@ function App(){
               if(rivalTeams.length===0) return;
               const eligibleTeams=rivalTeams.filter(t=>{
                 const str=t.str||65;
-                return fp.ovr>=str-10&&fp.ovr<=str+8;
+                const left=(t.budget!=null?t.budget:aiBudgetForStr(str))-(t.spent||0);
+                return fp.ovr>=str-10&&aiCanSign(str,fp,Math.max(1,left));
               });
-              const tPool=eligibleTeams.length>0?eligibleTeams:rivalTeams;
-              const t=tPool[Math.floor(Math.random()*tPool.length)];
+              // Uygun kulüp yoksa serbest kalır (zayıf kulübe yıldız atanmaz)
+              if(eligibleTeams.length===0) return;
+              const t=eligibleTeams[Math.floor(Math.random()*eligibleTeams.length)];
               updatedDb=updatedDb.map(p=>p.id===fp.id
                 ?{...p,club:t.n,lg:t.lg||"Elit Lig",st:"contracted",ct:1+Math.floor(Math.random()*2)}
                 :p);
@@ -2797,20 +2843,19 @@ function App(){
             else if(isTitleRace)         transferProb=0.62;
             else if(isStrWeak)           transferProb=0.55;
             if(Math.random()>transferProb) return;
-            const teamBudget=buyerTeam.budget!=null?buyerTeam.budget
-              :(str>=84?80:str>=78?50:str>=72?30:str>=66?18:str>=60?10:6);
+            const teamBudget=buyerTeam.budget!=null?buyerTeam.budget:aiBudgetForStr(str);
             const teamSpent=buyerTeam.spent||0;
             const remainingBudget=teamBudget-teamSpent;
             if(remainingBudget<=0) return;
             const minOvr=Math.max(55,str-8);
-            const maxOvr=Math.min(95,str+12);
+            const maxOvr=Math.min(95,str+AI_OVR_HEADROOM);
             const neededPositions=getNeededPositions(analysis);
             let pick=null;
             for(const neededPos of neededPositions){
-              const freeCands=updatedDb.filter(p=>p.st==="free"&&p.ovr>=minOvr&&p.ovr<=maxOvr&&p.pos===neededPos);
+              const freeCands=updatedDb.filter(p=>p.st==="free"&&p.ovr>=minOvr&&p.pos===neededPos&&aiCanSign(str,p,remainingBudget));
               const paidCands=updatedDb.filter(p=>
-                (p.st==="listed"||p.st==="expiring"||p.st==="expiring0")&&
-                p.ovr>=minOvr&&p.ovr<=maxOvr&&p.pos===neededPos&&(p.val||0)<=remainingBudget
+                (p.st==="listed"||p.st==="expiring"||p.st==="expiring0")&&p.club!==clubName&&
+                p.ovr>=minOvr&&p.pos===neededPos&&aiCanSign(str,p,remainingBudget)
               );
               const cands=[...freeCands,...paidCands];
               if(cands.length>0){
@@ -2820,11 +2865,12 @@ function App(){
               }
             }
             if(!pick) return;
-            const transferFee=pick.st==="free"?0:(pick.val||0);
+            const transferFee=aiTransferCost(pick);
             updatedDb=updatedDb.map(p=>p.id===pick.id
               ?{...p,club:buyerTeam.n,lg:buyerTeam.lg||p.lg,st:"contracted",ct:Math.max(1,Math.floor(Math.random()*3)+1)}
               :p);
-            const strGain=pick.ovr>=str+5?3:pick.ovr>=str?2:1;
+            // Kadro gücü artışı gerçekçi: yalnızca ilk 11'i yükselten transfer +1 (enflasyon önlenir)
+            const strGain=pick.ovr>=str+3?1:0;
             setSeason(prev=>({...prev,teams:prev.teams.map(t=>{
               if(t.n===buyerTeam.n) return{...t,str:Math.min(t.str+strGain,95),spent:(t.spent||0)+transferFee};
               return t;
@@ -2845,22 +2891,25 @@ function App(){
             if(Math.random()>actProb) return;
             const str=buyerTeam.str||65;
             const minOvr=Math.max(52,str-8);
+            const left=(buyerTeam.budget!=null?buyerTeam.budget:aiBudgetForStr(str))-(buyerTeam.spent||0);
+            const okFree=p=>p.st==="free"&&p.ovr>=minOvr&&aiCanSign(str,p,Math.max(1,left));
             const neededPositions=getNeededPositions(analysis);
             let pick=null;
             for(const pos of neededPositions){
-              const cands=updatedDb.filter(p=>p.st==="free"&&p.ovr>=minOvr&&p.pos===pos);
+              const cands=updatedDb.filter(p=>okFree(p)&&p.pos===pos);
               if(cands.length>0){ pick=cands.sort((a,b)=>b.ovr-a.ovr)[0]; break; }
             }
             if(!pick){
-              const anyCands=updatedDb.filter(p=>p.st==="free"&&p.ovr>=minOvr);
+              const anyCands=updatedDb.filter(okFree);
               if(anyCands.length>0) pick=anyCands.sort((a,b)=>b.ovr-a.ovr)[0];
             }
             if(!pick) return;
             updatedDb=updatedDb.map(p=>p.id===pick.id
               ?{...p,club:buyerTeam.n,lg:buyerTeam.lg||p.lg,st:"contracted",ct:Math.max(1,Math.floor(Math.random()*2)+1)}
               :p);
-            const strGain=pick.ovr>=str?2:1;
-            setSeason(prev=>({...prev,teams:prev.teams.map(t=>t.n===buyerTeam.n?{...t,str:Math.min(t.str+strGain,95)}:t)}));
+            const strGain=pick.ovr>=str+3?1:0;
+            const feeOut=aiTransferCost(pick);
+            setSeason(prev=>({...prev,teams:prev.teams.map(t=>t.n===buyerTeam.n?{...t,str:Math.min(t.str+strGain,95),spent:(t.spent||0)+feeOut}:t)}));
             if(analysis.isDeepRelZone||analysis.isBadForm){
               addNews({type:"rival_transfer",player:pick.n,club:buyerTeam.n,val:0,
                 detail:`🚨 ${buyerTeam.n} serbest imza: ${pick.n} · ${pick.pos} · OVR ${pick.ovr}`,date:dateStr});
@@ -3566,10 +3615,10 @@ function App(){
       const teamDbPlayers=selT?DB.filter(p=>p.club===selT.n):[];
       let initSquadFromTeam=[];
       if(teamDbPlayers.length>=11){
-        // DB'den takımın oyuncularını al, en iyi 25'i seç
+        // DB'den takımın oyuncularının tamamını al (kadro sınırı 32 — seçim ekranındaki sayı ile aynı)
         initSquadFromTeam=teamDbPlayers
           .sort((a,b)=>b.ovr-a.ovr)
-          .slice(0,25)
+          .slice(0,32)
           .map(p=>({
             ...p,
             moral:75, injured:0, injSev:0, fatigue:0, protectTrain:false, devPoints:0, seasonGoals:0, seasonAssists:0, seasonRatings:[], seasonMatches:0,
@@ -4233,8 +4282,9 @@ function App(){
                 // Pencere açık: hemen transfer
                 setSquad(sq=>sq.filter(p=>p.id!==offer.player.id));
                 removePlayerFromCoaches(offer.player.id);
-                const sellVal=(offer.finalVal||offer.offerVal||0)*1000;
-                updateFinans(sellVal,"sell");
+                const sellFeeM=offer.finalVal||offer.offerVal||0;
+                const sellVal=Math.round(sellFeeM*1000); // M€ → K€
+                updateFinans(sellVal,"sell",`Satış: ${offer.player.n} → ${offer.club} (${sellFeeM}M€)`);
                 updateFinans(offer.player.sal||20,"salary_remove");
                 addNews({type:"transfer_out",player:offer.player.n,club:offer.club,
                   val:offer.finalVal||offer.offerVal,
@@ -4412,9 +4462,15 @@ function App(){
             player={transferOffer}
             rep={rep}
             league={season.league||"1. Lig"}
+            budgetK={effectiveTransferBudget}
             onBack={()=>setTransferOffer(null)}
             onSuccess={(p,ov,sv,ct)=>{
               const isFreeTransfer=p.st==="free"||p.val===0||ov===0;
+              // Bütçe koruması: bonservis kullanılabilir transfer bütçesini aşamaz
+              if(!isFreeTransfer&&Math.round(ov*1000)>effectiveTransferBudget){
+                showToast(`⛔ Transfer bütçesi yetersiz! Gerekli ${ov}M€ · Kullanılabilir ${(Math.max(0,effectiveTransferBudget)/1000).toFixed(1)}M€`,4500);
+                return;
+              }
               // Bir sonraki transfer penceresine kadar gelen teklif koruması
               const _MO=["Temmuz","Agustos","Eylul","Ekim","Kasim","Aralik","Ocak","Subat","Mart","Nisan","Mayis","Haziran"];
               const _WINS=["Agustos","Eylul","Ocak"];

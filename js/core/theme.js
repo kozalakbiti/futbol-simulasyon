@@ -148,6 +148,8 @@ function ThemeToggleButton({compact=false,style={}}){
 // ═══════════════════════════════════════════════════════════════
 const rnd=(a,b)=>Math.floor(Math.random()*(b-a+1))+a;
 const fmtSal=(k)=>{if(!k||k===0)return"0K€";if(k>=1000)return(k/1000).toFixed(k%1000===0?0:2).replace(/\.?0+$/,"")+"M€";return k+"K€";};
+// Bütçe formatı (K€ girdi) — tüm ekranlarda aynı: ≥1000K€ → "12.5M€", altı → "850K€", eksi değer "-" ile
+const fmtBudgetK=(k)=>{const v=Math.round(Number(k)||0);const a=Math.abs(v);const s=v<0?"-":"";return a>=1000?s+(a/1000).toFixed(1)+"M€":s+a+"K€";};
 const posC=(p)=>{
   if(p==="GK") return {bg:"rgba(200,153,42,.15)",c:C.gd,b:"rgba(200,153,42,.3)"};
   if(["CB","LB","RB"].includes(p)) return {bg:"rgba(45,143,255,.15)",c:C.ac2,b:"rgba(45,143,255,.3)"};

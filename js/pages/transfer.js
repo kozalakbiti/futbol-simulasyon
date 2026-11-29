@@ -276,8 +276,11 @@ function calcOpeningChance(player,repPts=30,league="1. Lig"){
   return calcAcceptProb({player,repPts,league,offer:t.offer,salOffer:t.salOffer,ctOffer:t.ctOffer,round:1,mood:50});
 }
 
-function OfferPage({player,onBack,onSuccess,onOfferSent=()=>{},onOfferFailed=()=>{},rep,league}){
+function OfferPage({player,onBack,onSuccess,onOfferSent=()=>{},onOfferFailed=()=>{},rep,league,budgetK=null}){
   const isFree=player.st==="free";
+  // Kullanılabilir transfer bütçesi (K€ → M€). null = sınır yok (eski çağrılar)
+  const budgetM=budgetK==null?Infinity:Math.max(0,budgetK)/1000;
+  const fmtBudgetM=v=>v===Infinity?"—":(Math.round(v*10)/10)+"M€";
   // Açılış şartları — transfer listesindeki ŞNS ile aynı kaynak
   const _open=calcOpeningTerms(player);
   const effectiveVal=_open.effectiveVal;
@@ -482,6 +485,8 @@ function OfferPage({player,onBack,onSuccess,onOfferSent=()=>{},onOfferFailed=()=
 
   // ── Teklif gönder ──
   const doSend=()=>{
+    // Bütçe koruması: bonservis kullanılabilir transfer bütçesini aşamaz (bütçe eksiye düşmez)
+    if(!isFree&&offer>budgetM) return;
     // Haftalık teklif kilidini kaydet (ilk turda)
     if(round===1) onOfferSent(player.id);
     // Ruh halini güncelle (teklif iyiyse artar)
@@ -550,6 +555,7 @@ function OfferPage({player,onBack,onSuccess,onOfferSent=()=>{},onOfferFailed=()=
   const doAcceptCounter=()=>{
     if(counterDemand){
       const newFee=counterDemand.fee||0;
+      if(!isFree&&newFee>budgetM) return; // talep bütçeyi aşıyor
       const newSal=counterDemand.sal;
       setOffer(newFee);
       setSalOffer(newSal);
@@ -847,16 +853,24 @@ function OfferPage({player,onBack,onSuccess,onOfferSent=()=>{},onOfferFailed=()=
                 </div>
               </div>
 
-              <button onClick={doSend} style={{
+              {(()=>{ const over=!isFree&&offer>budgetM; return(<>
+              {over&&(
+                <div style={{marginBottom:6,padding:"7px 9px",borderRadius:6,background:"rgba(231,76,60,.12)",border:"1px solid rgba(231,76,60,.45)",
+                  fontSize:".5rem",fontWeight:700,color:isLightTheme()?"#7f1d1d":"#ffb3a8"}}>
+                  ⛔ Transfer bütçesi yetersiz: teklif {offer}M€ · kullanılabilir {fmtBudgetM(budgetM)}. Teklifi düşür veya önce oyuncu sat.
+                </div>
+              )}
+              <button onClick={doSend} disabled={over} style={{
                 width:"100%",padding:"12px 0",
-                background:`linear-gradient(135deg,#1a4fa8,${C.ac2},#1a4fa8)`,
+                background:over?"rgba(120,120,140,.35)":`linear-gradient(135deg,#1a4fa8,${C.ac2},#1a4fa8)`,
                 backgroundSize:"200% 100%",
                 border:"none",color:"#fff",fontSize:".72rem",fontWeight:800,
-                letterSpacing:2,cursor:"pointer",borderRadius:8,fontFamily:"inherit",
-                boxShadow:`0 4px 20px ${C.ac}66`,
+                letterSpacing:2,cursor:over?"not-allowed":"pointer",borderRadius:8,fontFamily:"inherit",
+                boxShadow:over?"none":`0 4px 20px ${C.ac}66`,opacity:over?.7:1,
               }}>
-                📨 {round>1?`${round}. Teklifi Gönder`:"Teklifi Gönder"}
+                {over?"⛔ Bütçe Yetersiz":<>📨 {round>1?`${round}. Teklifi Gönder`:"Teklifi Gönder"}</>}
               </button>
+              </>); })()}
             </div>
           )}
 
@@ -977,7 +991,7 @@ function OfferPage({player,onBack,onSuccess,onOfferSent=()=>{},onOfferFailed=()=
 
               {/* Butonlar */}
               <div style={{display:"flex",gap:6}}>
-                {result==="counter"&&counterDemand&&round<maxRounds&&(
+                {result==="counter"&&counterDemand&&round<maxRounds&&(isFree||(counterDemand.fee||0)<=budgetM)&&(
                   <button onClick={doAcceptCounter} style={{
                     flex:2,padding:"10px 0",
                     background:"rgba(232,184,58,.15)",border:`1px solid ${C.gd}`,color:C.gd,
@@ -1198,17 +1212,19 @@ function PageTransfer({db,onAction,onAddToSquad,addNews,rep,updateRep,league,fin
         {rep&&finans&&<div style={{width:1,height:20,background:"rgba(77,166,255,0.12)"}}/>}
         {finans&&<div style={{display:"flex",alignItems:"center",gap:6,flexShrink:0}}>
           <div style={{textAlign:"right"}}>
-            <div style={{fontSize:".38rem",color:C.dim,letterSpacing:.8,textTransform:"uppercase",marginBottom:1}}>Bütçe</div>
+            {/* Kullanılabilir transfer bütçesi — Finans ve Kulüp Merkezi ile aynı değer/format */}
+            {(()=>{const b=finans.transferBudget??finans.budget;return(<>
+            <div style={{fontSize:".38rem",color:C.dim,letterSpacing:.8,textTransform:"uppercase",marginBottom:1}}>Transfer Bütçesi</div>
             <div style={{fontSize:".72rem",fontWeight:900,
-              color:finans.budget>=5000?C.grn2:finans.budget>=1000?"#e67e22":C.red2,
-              lineHeight:1,textShadow:finans.budget>=5000?"0 0 12px #30e07044":finans.budget>=1000?"0 0 12px #e67e2244":"0 0 12px #ff505044"}}>
-              {(()=>{const b=finans.budget;const abs=Math.abs(b);return (b<0?"-":"")+(abs>=1000?(abs/1000).toFixed(1)+"M€":abs+"K€");})()}
-            </div>
+              color:b>=5000?C.grn2:b>=1000?"#e67e22":C.red2,
+              lineHeight:1,textShadow:b>=5000?"0 0 12px #30e07044":b>=1000?"0 0 12px #e67e2244":"0 0 12px #ff505044"}}>
+              {fmtBudgetK(b)}
+            </div></>);})()}
           </div>
           {finans.spent>0&&<div style={{textAlign:"right"}}>
             <div style={{fontSize:".38rem",color:C.dim,letterSpacing:.8,textTransform:"uppercase",marginBottom:1}}>Harcama</div>
             <div style={{fontSize:".54rem",fontWeight:700,color:"rgba(255,80,80,.7)"}}>
-              -{finans.spent>=1000?(finans.spent/1000).toFixed(1)+"M€":finans.spent+"K€"}
+              -{fmtBudgetK(finans.spent)}
             </div>
           </div>}
         </div>}

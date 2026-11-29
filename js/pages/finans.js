@@ -1,7 +1,7 @@
 // ─── FİNANS ──────────────────────────────────────────────────
 function PageFinans({finans,squad,coaches=[],clubName="Club Manager: Glory Road",onAcceptSponsor,onOpenSponsorModal,rep,league="1. Lig"}){
   const f=finans||{budget:20000,transferBudget:12000,wageBudget:8000,spent:0,income:0,wageSpent:0,salaryTotal:0,stadyum:0,forma:0,yayin:0,sponsorluk:0,ligOdeme:0,kupaPrim:0,weeklyLog:[],activeSponsors:[],SPONSOR_DEALS:[]};
-  const fmt=(v)=>{const abs=Math.abs(v);const s=v<0?"-":"";return abs>=1000?s+(abs/1000).toFixed(1)+"M€":s+abs+"K€";};
+  const fmt=fmtBudgetK; // tüm ekranlarla ortak bütçe formatı
   const salTotal=squad?squad.reduce((s,p)=>s+(p.sal||0),0):f.salaryTotal;
   const coachSalTotal=coaches.filter(c=>c.hired).reduce((s,c)=>s+(c.cost*1000),0);
   const weeklyWage=Math.round((salTotal+coachSalTotal));

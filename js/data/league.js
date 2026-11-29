@@ -1140,10 +1140,12 @@ const buildEuroCalendar=(allFix,comp)=>{
 const euroPos=(c)=>c?(c.w||0)/100:Infinity;
 
 // ── Maç simülasyonu (Poisson, güç farkı + iç saha) ──
+// Güç farkı belirgin: 92 STR'ye karşı 80 STR ≈ %6 galibiyet, 84'e karşı ≈ %12 (nadir sürpriz)
+const EURO_STR_K=0.065;
 const euroSimScore=(hStr,aStr,rng)=>{
   const d=(hStr||70)-(aStr||70);
-  const lh=Math.max(0.25,Math.min(3.6,1.38*Math.exp(d*0.045)));
-  const la=Math.max(0.2,Math.min(3.4,1.08*Math.exp(-d*0.045)));
+  const lh=Math.max(0.25,Math.min(3.6,1.38*Math.exp(d*EURO_STR_K)));
+  const la=Math.max(0.2,Math.min(3.4,1.08*Math.exp(-d*EURO_STR_K)));
   const pois=(l)=>{const L=Math.exp(-l);let k=0,p=1;do{k++;p*=rng();}while(p>L&&k<10);return k-1;};
   return [pois(lh),pois(la)];
 };
@@ -1151,9 +1153,11 @@ const euroSortTable=(teams)=>[...(teams||[])].sort((a,b)=>
   b.pts-a.pts||(b.gf-b.ga)-(a.gf-a.ga)||b.gf-a.gf||b.w-a.w||(b.str||0)-(a.str||0)||String(a.n).localeCompare(String(b.n)));
 
 // ── Tablo oluştur (Eylül kurası) ──
+// Avrupa gücü: tüm ligler için aynı kaynak — gerçek kadro (DB ilk 11 OVR). Lig bonusu / sezon içi kayma yok.
+const euroRealStr=(t)=>{ if(!t||t.me) return (t&&t.str)||65; const r=calcTeamStrFromDB(t.n); return r!=null?r:(t.str||65); };
 const createEuroTable=(comp,quals,allFix,seed)=>{
   const rng=euroRng(euroHash(comp+":"+seed));
-  const list=(quals||[]).slice(0,36);
+  const list=(quals||[]).slice(0,36).map(t=>({...t,str:euroRealStr(t)}));
   if(list.length<36) return null;
   const pots=buildEuroPots(list,comp);
   const potOf={};pots.forEach((p,i)=>p.forEach(t=>{potOf[t.n]=i+1;}));
@@ -1232,7 +1236,7 @@ const advanceEuroTable=(tblIn,P,um=null)=>{
     // Penaltılar
     let aWins;
     if(tie.userPen!==undefined&&(isMe(tie.a)||isMe(tie.b))) aWins=isMe(tie.a)?tie.userPen:!tie.userPen;
-    else {const r=rngFor("pen"+key)();const sa=T[tie.a]?.str||70, sb=T[tie.b]?.str||70;aWins=r<0.5+(sa-sb)*0.01;}
+    else {const r=rngFor("pen"+key)();const sa=T[tie.a]?.str||70, sb=T[tie.b]?.str||70;aWins=r<Math.max(0.25,Math.min(0.75,0.5+(sa-sb)*0.015));}
     const r2=rngFor("pens"+key)();const wp=4+Math.floor(r2*2), lp=Math.max(2,wp-1-Math.floor(r2*2));
     tie.pen={a:aWins?wp:lp,b:aWins?lp:wp};
     tie.win=aWins?tie.a:tie.b;

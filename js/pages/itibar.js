@@ -84,6 +84,7 @@ function PageItibar({rep,league}){
               <div><b>Derbi:</b> Galibiyet +2 · Mağlubiyet −3 · Beraberlik 0</div>
               <div><b>Sezon sonu lig derecesi:</b> 1. +8 · 2. +6 · 3. +4</div>
               <div><b>Ulusal Kupa:</b> Şampiyon +4 · Finalist +2</div>
+              <div style={{marginTop:3,color:gold,fontWeight:700}}>⚖️ Zorluk kademesi: 70+ itibarda kazanılan (+) puan yarıya iner · 85+ itibarda kaybedilen (−) puan 1.5× artar</div>
               <div style={{color:soft}}>Sıradan lig maçları, hazırlık maçları ve transferler itibarı değiştirmez (0 puan).</div>
             </div>
           </>);
