@@ -38,6 +38,8 @@ function MatchOverlay({fixture,coachBonus,tacticBonus=0,myStr=74,squad=[],lineup
   // ── DEVRE ARASI KONUŞMASI ──
   const [showHalftime,setShowHalftime]=useState(false);
   const [htTacticBonus,setHtTacticBonus]=useState(0); // devre arası taktik bonusu
+  // ── 3D MAÇ ÖĞRETİCİSİ ── ilk 3D maçta bir kez açılır (match-tutorial.js); "?" ile tekrar
+  const [matchTutOpen,setMatchTutOpen]=useState(()=>typeof hasSeenMatchTutorial==="function"&&!hasSeenMatchTutorial());
   // ── RAKİP AI FORMASYON ──
   const [oppFormation,setOppFormation]=useState(()=>getRivalFormation(fixture?.opp,fixture?.str||70));
   const [oppFormChangedAt,setOppFormChangedAt]=useState(null); // taktik değişim dakikası
@@ -837,6 +839,26 @@ function MatchOverlay({fixture,coachBonus,tacticBonus=0,myStr=74,squad=[],lineup
     return()=>clearInterval(ivRef.current);
   },[]);
 
+  // Öğretici açıkken maç akışı durur (interval kapanır); kapanınca, başka bir duraklatma
+  //   (kilit an / devre arası / maç sonu) yoksa kaldığı yerden sürer
+  const tutPausedRef=useRef(false);
+  useEffect(()=>{
+    if(!matchTutOpen) return;
+    if(pausedRef.current||fastDoneRef.current) return; // zaten duraklatılmış: dokunma
+    tutPausedRef.current=true;
+    pausedRef.current=true;
+    clearInterval(ivRef.current);
+  },[matchTutOpen]);
+  const closeMatchTut=()=>{
+    setMatchTutOpen(false);
+    if(!tutPausedRef.current) return;
+    tutPausedRef.current=false;
+    if(!mountedRef.current||fastDoneRef.current) return;
+    clearInterval(ivRef.current);
+    pausedRef.current=false;
+    runIntervalRef.current&&runIntervalRef.current();
+  };
+
   useEffect(()=>{
     if(logRef.current) logRef.current.scrollTop=logRef.current.scrollHeight;
   },[log]);
@@ -891,6 +913,8 @@ function MatchOverlay({fixture,coachBonus,tacticBonus=0,myStr=74,squad=[],lineup
           onResolve={handleMomentResolve}
         />
       )}
+      {/* ── 3D MAÇ ÖĞRETİCİSİ ── */}
+      {matchTutOpen&&typeof MatchTutorial3D==="function"&&<MatchTutorial3D onClose={closeMatchTut}/>}
       {/* ── DEVRE ARASI KONUŞMASI ── */}
       {showHalftime&&(
         <HalftimeSpeech
@@ -948,6 +972,10 @@ function MatchOverlay({fixture,coachBonus,tacticBonus=0,myStr=74,squad=[],lineup
                 }}>🎮 {done}/{total}</div>
               );
             })()}
+            {/* Maç Nasıl Oynanır? — görsel öğreticiyi tekrar aç */}
+            <button onClick={()=>setMatchTutOpen(true)} title="Maç Nasıl Oynanır?" aria-label="Maç Nasıl Oynanır?"
+              style={{padding:"2px 7px",borderRadius:4,cursor:"pointer",fontFamily:"inherit",fontSize:".52rem",fontWeight:800,
+                border:"1px solid rgba(77,166,255,.4)",background:"rgba(77,166,255,.12)",color:"#7cc0ff"}}>?</button>
             {/* Ses butonu */}
             <button onClick={()=>{ const ns=!soundOn; setSoundOn(ns); soundOnRef.current=ns; }}
               style={{
@@ -1009,7 +1037,7 @@ function MatchOverlay({fixture,coachBonus,tacticBonus=0,myStr=74,squad=[],lineup
               </div>
             ):(
               <Pitch3D key={pitch3dTry} camera={cam3D} onCameraChange={setCam3D} height={view3dH} controlsAt="bottom" venue={venue3d}
-                paused={showHalftime||(phase!=="playing"&&(phase!=="result"||result3dFrozen))}
+                paused={showHalftime||matchTutOpen||(phase!=="playing"&&(phase!=="result"||result3dFrozen))}
                 onReady={api=>{
                   pitch3dApiRef.current=api;
                   setFocus3D(api,ballPos);
