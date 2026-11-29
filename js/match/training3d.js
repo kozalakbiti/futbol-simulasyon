@@ -48,6 +48,12 @@ function Training3D({onExit}){
   const markRef=useRef(null);       // {cleanup}
   const handRef=useRef(null);
   const timersRef=useRef([]);
+  // Tek WebGL context: eğitim açıkken kampüs renderer'ı bırakılır (three3d.js webgl3dMatchScene)
+  React.useLayoutEffect(()=>{
+    if(typeof webgl3dMatchScene!=="function") return;
+    webgl3dMatchScene(1);
+    return()=>webgl3dMatchScene(-1);
+  },[]);
   const webgl=typeof hasWebGLSupport!=="function"||hasWebGLSupport();
   const later=(ms,fn)=>{ timersRef.current.push(setTimeout(fn,ms)); };
   useEffect(()=>()=>{ timersRef.current.forEach(clearTimeout); clearMark(); },[]);

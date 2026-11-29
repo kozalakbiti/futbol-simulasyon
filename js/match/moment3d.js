@@ -4145,8 +4145,20 @@ function Moment3DStage({moment,mates,myStr,oppStr,oppGkOvr,homeShare,kitColors,v
 function InteractiveMoment3D(props){
   const [st,setSt]=useState(()=>({n:0,ok:!!(props.moment&&MOMENT3D_LAYOUTS[props.moment.type])&&hasWebGLSupport()}));
   const resRef=useRef(null); resRef.current=props.onResolve;
+  // 2D YEDEK: WebGL yoksa hücum anları canvas şut mini-oyunuyla oynanır (js/career/minigames.js;
+  //   penaltı / frikik / diğerleri şut). Savunma (tackle) ve eğitim anı otomatik sonuçlanır.
+  const mo0=props.moment||{};
+  const mini2d=!st.ok&&mo0.type!=="tackle"&&!mo0.training&&typeof MiniGameOrchestrator==="function";
+  const miniType=mo0.type==="penalty"?"penalty":mo0.type==="freekick"?"freekick":"shot";
+  const miniDone=useRef(false);
+  const onMini=(r)=>{
+    if(miniDone.current) return; miniDone.current=true;
+    const mo=props.moment, p=mo.player||{}, opt=mo.config.options[0], g=!!(r&&r.isGoal);
+    resRef.current({success:g,goalScored:g,goalConceded:false,optionId:opt.id,player:p.n,momentType:mo.type,
+      msg:(r&&r.msg)||getMomentMsg(mo.type,opt.id,g,p.n||"Oyuncumuz")});
+  };
   useEffect(()=>{
-    if(st.ok) return;
+    if(st.ok||mini2d) return;
     const t=setTimeout(()=>{
       const mo=props.moment, p=mo.player||{}, opt=mo.config.options[0], tk=mo.type==="tackle";
       const success=Math.random()<calcMomentChance(p,opt,60,0);
@@ -4155,6 +4167,15 @@ function InteractiveMoment3D(props){
     },1400);
     return()=>clearTimeout(t);
   },[st.ok]);
+  if(mini2d){
+    const p=mo0.player||{}, k=Math.max(0,Math.min(5,((Number(p.ovr)||65)-50)/8));   // OVR → mini-oyun beceri ölçeği (0–5)
+    return(
+      <div style={{position:"fixed",inset:0,zIndex:500}}>
+        <MiniGameOrchestrator type={miniType} playerName={p.n||"Oyuncumuz"} pos={p.pos||"ST"}
+          skills={{finishing:k,shooting:k,composure:k,freekick:k,formNumber:9}} onResult={onMini}/>
+      </div>
+    );
+  }
   if(!st.ok) return(
     <div style={{position:"fixed",inset:0,zIndex:500,background:"rgba(0,0,0,.9)",display:"flex",alignItems:"center",
       justifyContent:"center",textAlign:"center",padding:20,fontSize:".7rem",fontWeight:700,color:"#f5c26b"}}>

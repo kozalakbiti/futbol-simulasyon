@@ -440,7 +440,8 @@ const PITCH3D_SUNSET_SKY=0xffb48c, PITCH3D_SUNSET_FOG=0xe6b08c, PITCH3D_NIGHT_FO
 
 function createPitch3DScene(THREE,container,opts){
   const dpr=webgl3dPixelRatio();   // en çok 1.5 (telefon VRAM koruması, three3d.js)
-  const renderer=new THREE.WebGLRenderer({antialias:dpr<1.5,alpha:false,powerPreference:"high-performance"});
+  // Telefon uyumu: varsayılan GPU, MSAA/stencil yok, "yavaş GPU" uyarısında da context alınır
+  const renderer=new THREE.WebGLRenderer({antialias:false,alpha:false,stencil:false,powerPreference:"default",failIfMajorPerformanceCaveat:false});
   const canvas=renderer.domElement;
   const cleanups=[];            // kurulumda eklenen dinleyicilerin geri alma fonksiyonları
   const disposeHooks=new Set(); // Adım 2+ denetleyicileri (sahne silinmeden ÖNCE çağrılır)

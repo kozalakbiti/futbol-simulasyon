@@ -479,9 +479,25 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
   const [sel,setSel]=useState(null);
   const [ready,setReady]=useState(false);
   const [failed,setFailed]=useState(false);
-
-  // ── Sahne kurulumu (bir kez) ─────────────────────────────────
+  // Tek WebGL context politikası: 3D maç modalı / sahnesi açıkken (three3d.js WEBGL3D_MATCH) kampüs
+  //   renderer'ı dispose + forceContextLoss ile tamamen bırakılır ve tuval DOM'dan kalkar;
+  //   maç kapanınca sahne baştan kurulur (hubOff → false)
+  const [hubOff,setHubOff]=useState(()=>typeof WEBGL3D_MATCH!=="undefined"&&WEBGL3D_MATCH.n>0);
+  const releaseRef=useRef(null);
   useEffect(()=>{
+    if(typeof webgl3dOnMatchScene!=="function") return;
+    let t=0;
+    const off=webgl3dOnMatchScene(on=>{
+      clearTimeout(t);
+      if(on){ if(releaseRef.current) releaseRef.current(); setReady(false); setHubOff(true); }
+      else t=setTimeout(()=>setHubOff(false),250);   // kilit an ↔ canlı sahne geçişinde boşuna kurulmasın
+    });
+    return()=>{ clearTimeout(t); off(); };
+  },[]);
+
+  // ── Sahne kurulumu (kampüs görünürken; maç sonrası yeniden) ─────────
+  useEffect(()=>{
+    if(hubOff) return;
     let disposed=false, raf=0, renderer=null, scene=null, ro=null, pmrem=null, envRT=null;
     const isAlive=()=>!disposed;
     const host=hostRef.current;
@@ -1416,9 +1432,8 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
       };
       // Merkez sekmesi görünmüyorsa (sekme gizli / ekran dışı) döngü tamamen durur
       let onScreen=true;
-      // Tek aktif WebGL kaynağı: 3D maç sahnesi (Pitch3D) açıkken döngü durur, tuval gizlenir ve
-      //   gölge haritası bırakılır; maç sahnesi kapanınca (kısa gecikmeyle) kampüs geri gelir
-      let matchOn=typeof WEBGL3D_MATCH!=="undefined"&&WEBGL3D_MATCH.n>0, resumeT=0;
+      // 3D maç açılınca kampüs renderer'ı tamamen bırakılır (release, aşağıda); matchOn yalnız yedek bayrak
+      let matchOn=false, resumeT=0;
       const isPaused=()=>pausedRef.current||matchOn;
       const start=()=>{ if(!raf&&!disposed&&onScreen&&!document.hidden&&!isPaused()){ last=performance.now(); raf=requestAnimationFrame(loop); } };
       const stop=()=>{ if(raf){ cancelAnimationFrame(raf); raf=0; } };
@@ -1433,8 +1448,7 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
         if(isPaused()){ stop(); if(matchOn) freeGpu(); return; }
         resumeT=setTimeout(()=>{ if(disposed||isPaused()) return; cv.style.visibility=""; shadowDirty(); start(); },250);
       };
-      const offMatch=typeof webgl3dOnMatchScene==="function"?webgl3dOnMatchScene(on=>{ matchOn=on; applyPause(); }):()=>{};
-      if(matchOn) freeGpu();
+      const offMatch=()=>{};
       document.addEventListener("visibilitychange",onVis);
       const io=typeof IntersectionObserver!=="undefined"?new IntersectionObserver(es=>{ onScreen=es[es.length-1].isIntersecting; if(onScreen) start(); else stop(); }):null;
       if(io) io.observe(host);
@@ -1459,8 +1473,10 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
       };
     }).catch(()=>{ if(!disposed) setFailed(true); });
 
-    return ()=>{
+    const release=()=>{
+      if(disposed) return;   // tek sefer (maç sinyali + effect temizliği)
       disposed=true;
+      if(releaseRef.current===release) releaseRef.current=null;
       if(raf) cancelAnimationFrame(raf);
       if(ro) ro.disconnect();
       if(apiRef.current&&apiRef.current.cleanup) apiRef.current.cleanup();
@@ -1479,7 +1495,9 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
       }
       apiRef.current=null; renderer=null; scene=null;
     };
-  },[]);
+    releaseRef.current=release;
+    return release;
+  },[hubOff]);
 
   // Sahne modu değişimi → sahne tonu (UI temasından bağımsız)
   useEffect(()=>{ if(apiRef.current) apiRef.current.applyTone(sceneLight); },[sceneLight,ready]);

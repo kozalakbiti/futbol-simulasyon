@@ -40,6 +40,13 @@ function MatchOverlay({fixture,coachBonus,tacticBonus=0,myStr=74,squad=[],lineup
   const [htTacticBonus,setHtTacticBonus]=useState(0); // devre arası taktik bonusu
   // ── 3D MAÇ ÖĞRETİCİSİ ── ilk 3D maçta bir kez açılır (match-tutorial.js); "?" ile tekrar
   const [matchTutOpen,setMatchTutOpen]=useState(()=>typeof hasSeenMatchTutorial==="function"&&!hasSeenMatchTutorial());
+  // Tek WebGL context politikası: maç modalı açıldığı an (3D sahne kurulmadan ÖNCE, layout effect)
+  //   kampüs renderer'ı tamamen bırakılır; modal kapanınca kampüs yeniden kurulur (three3d.js)
+  React.useLayoutEffect(()=>{
+    if(typeof webgl3dMatchScene!=="function") return;
+    webgl3dMatchScene(1);
+    return()=>webgl3dMatchScene(-1);
+  },[]);
   // ── RAKİP AI FORMASYON ──
   const [oppFormation,setOppFormation]=useState(()=>getRivalFormation(fixture?.opp,fixture?.str||70));
   const [oppFormChangedAt,setOppFormChangedAt]=useState(null); // taktik değişim dakikası
@@ -889,7 +896,9 @@ function MatchOverlay({fixture,coachBonus,tacticBonus=0,myStr=74,squad=[],lineup
     pitch3dApiRef.current=null;
     flush3d();
     setPitch3dFail(true);
-    if(pitch3dTry<2) setTimeout(()=>{ if(mountedRef.current) retry3d(); },1200);
+    // WebGL context hiç alınamıyorsa otomatik yeniden deneme yok: 2D saha yedeği kalır ("3D'yi dene" elle)
+    const noGl=typeof hasWebGLSupport==="function"&&!hasWebGLSupport();
+    if(pitch3dTry<2&&!noGl) setTimeout(()=>{ if(mountedRef.current) retry3d(); },1200);
   };
   const view3dH=(()=>{
     const vh=(typeof window!=="undefined"&&window.innerHeight)||640;
@@ -1030,14 +1039,17 @@ function MatchOverlay({fixture,coachBonus,tacticBonus=0,myStr=74,squad=[],lineup
                 background:"#0b1220",display:"flex",alignItems:"center",justifyContent:"center",
                 fontSize:".6rem",color:"#9fb3c8"}}>🎮 Kilit an oynanıyor…</div>
             ):pitch3dFail?(
-              <div style={{height:"100%",borderRadius:6,border:"1px solid rgba(77,166,255,.25)",gap:8,
-                background:"#0b1220",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",
-                fontSize:".6rem",color:"#9fb3c8"}}>
-                <span>⚠️ 3D stadyum açılamadı — maç akışı sürüyor</span>
-                {pitch3dErr&&<span style={{maxWidth:"92%",fontSize:".42rem",fontWeight:500,color:"#7f93aa",textAlign:"center",
-                  wordBreak:"break-word",fontFamily:"monospace",lineHeight:1.4}}>Hata: {pitch3dErr}</span>}
-                <button onClick={retry3d} style={{padding:"8px 16px",minHeight:40,borderRadius:8,border:"none",fontFamily:"inherit",
-                  fontSize:".6rem",fontWeight:800,cursor:"pointer",background:"#6b3fd1",color:"#fff"}}>Tekrar dene</button>
+              // 2D SAHA YEDEĞİ (pitch2d.js): WebGL yoksa maç aynı akışla 2D tuvalde izlenir
+              <div style={{position:"relative",height:"100%"}}>
+                <Pitch2DCanvas getSnapshot={()=>live3dRef.current} height={view3dH} kit={kitCss3d}/>
+                <div style={{position:"absolute",left:6,bottom:5,right:70,display:"flex",alignItems:"center",gap:6,pointerEvents:"none"}}>
+                  <button onClick={retry3d} style={{pointerEvents:"auto",padding:"4px 8px",minHeight:26,borderRadius:6,border:"none",
+                    fontFamily:"inherit",fontSize:".44rem",fontWeight:800,cursor:"pointer",background:"rgba(107,63,209,.9)",color:"#fff",
+                    whiteSpace:"nowrap"}}>3D'yi dene</button>
+                  {pitch3dErr&&<span title={pitch3dErr} style={{minWidth:0,fontSize:".38rem",color:"rgba(255,255,255,.65)",fontFamily:"monospace",
+                    whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",background:"rgba(0,0,0,.35)",padding:"2px 5px",
+                    borderRadius:4}}>3D kapalı: {pitch3dErr}</span>}
+                </div>
               </div>
             ):(
               <Pitch3D key={pitch3dTry} camera={cam3D} onCameraChange={setCam3D} height={view3dH} controlsAt="bottom" venue={venue3d}

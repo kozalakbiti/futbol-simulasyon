@@ -124,7 +124,8 @@ function hasWebGLSupport(){
   let ok=false;
   try{
     const cv=document.createElement("canvas");
-    const gl=cv.getContext("webgl")||cv.getContext("experimental-webgl");
+    // three r128 önce webgl2 dener; yalnız webgl2 veren tarayıcılar da desteklenir sayılır
+    const gl=cv.getContext("webgl2")||cv.getContext("webgl")||cv.getContext("experimental-webgl");
     ok=!!(window.WebGLRenderingContext&&gl);
     if(gl){
       const lose=gl.getExtension("WEBGL_lose_context");
