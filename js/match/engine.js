@@ -43,7 +43,7 @@ const OLAY_TYPES=[
   {type:"foul",       icon:"🦵", me:(opp)=>`${opp} oyuncusuna faul. Tehlikeli bölgede serbest vuruş.`, them:(opp)=>`${opp} faul yaptı. __TEAM__ serbest vuruş kullanacak.`},
   {type:"offside",    icon:"🚫", me:()=>"Ofsayt! Bayrak kalktı, pozisyon geçersiz.",        them:(opp)=>`Ofsayt tuzağı! ${opp} pozisyonu iptal.`},
   {type:"var",        icon:"📺", me:()=>"VAR incelemesi! Hakem ekrana gidiyor...",           them:()=>"VAR müdahalesi! Hakem kararı yeniden değerlendiriyor."},
-  {type:"injury",     icon:"🏥", me:()=>"__TEAM__'da sakatlık! Oyun durdu, sağlık ekibi sahaya iniyor.", them:(opp)=>`${opp}'da oyuncu yerde. Ciddi görünüyor.`},
+  {type:"injury",     icon:"🏥", me:()=>"__TEAM__'da sakatlık! Oyun durdu, sağlık ekibi sahaya iniyor.", them:(opp)=>`${opp} tarafında oyuncu yerde. Ciddi görünüyor.`},
   {type:"chance",     icon:"😮", me:()=>"Devasa fırsat! Kaleci mucize kurtarış yaptı.",     them:(opp)=>`${opp} büyük pozisyon! Savunma son anda temizledi.`},
   {type:"press",      icon:"⚡", me:()=>"Yüksek baskı! Top kazanıldı, hızlı geçiş...",     them:(opp)=>`${opp} yoğun pres uyguluyor, pas bulmak zorlaşıyor.`},
   {type:"tackle",     icon:"🛡️", me:()=>"Harika müdahale! Savunma topu kaptı.",             them:(opp)=>`${opp} sert müdahale! Hakem izliyor.`},
@@ -294,7 +294,8 @@ function simulateMatch(myStr,oppStr,home,coachBonus=0,squad=[]){
     const team=rnd(0,1)?"me":"opp";
     const zones=Object.values(ZONES);
     evs.push({min:rnd(2,89),type:ot.type,team,
-      _me:ot.me,_them:ot.them,icon:ot.icon,
+      // overlay.js _me/_them(e.team, oppName) çağırır; OLAY_TYPES metinleri ise rakip adını ilk argümanda bekler
+      _me:(t,opp)=>ot.me(opp||"Rakip takım"),_them:(t,opp)=>ot.them(opp||"Rakip takım"),icon:ot.icon,
       zone:zones[rnd(0,zones.length-1)]});
   }
 

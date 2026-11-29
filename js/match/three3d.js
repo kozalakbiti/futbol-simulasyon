@@ -165,6 +165,16 @@ function webgl3dMatchScene(delta){
   WEBGL3D_MATCH.subs.forEach(fn=>{ try{ fn(on); }catch(e){} });
 }
 function webgl3dOnMatchScene(fn){ WEBGL3D_MATCH.subs.add(fn); return ()=>WEBGL3D_MATCH.subs.delete(fn); }
+// Kampüs renderer'ı dispose + forceContextLoss edildikten sonra bazı telefon tarayıcıları (Redmi 13 vb.)
+//   GPU/WebGL slotunu hemen bırakmaz; yeni sahne ~180 ms bekletilir (yalnız yakın zamanda bırakıldıysa)
+const WEBGL3D_RELEASE_WAIT=180;
+let webgl3dReleasedAt=0;
+function webgl3dMarkReleased(){ webgl3dReleasedAt=(typeof performance!=="undefined"?performance.now():Date.now()); }
+function webgl3dReleaseDelay(){
+  if(!webgl3dReleasedAt) return 0;
+  const now=(typeof performance!=="undefined"?performance.now():Date.now());
+  return Math.max(0,Math.min(WEBGL3D_RELEASE_WAIT,WEBGL3D_RELEASE_WAIT-(now-webgl3dReleasedAt)));
+}
 
 // 0–100 saha yüzdesi → dünya koordinatı. out (THREE.Vector3) verilirse ona yazar.
 // Sayı olmayan / NaN / Infinity girdiler saha ortasına (50) düşer.

@@ -778,7 +778,7 @@ function Pitch3D({camera,onCameraChange,onReady,onError,height=220,showControls=
   const [errMsg,setErrMsg]=useState("");
 
   useEffect(()=>{
-    let cancelled=false, inst=null;
+    let cancelled=false, inst=null, waitT=0;
     const fail=(msg,err)=>{
       if(cancelled) return;
       if(err) console.warn("[Pitch3D]",err);
@@ -786,36 +786,42 @@ function Pitch3D({camera,onCameraChange,onReady,onError,height=220,showControls=
       if(inst){inst.destroy();inst=null;instRef.current=null;}
       try{cbRef.current.onError&&cbRef.current.onError(err||new Error(msg));}catch(e){}
     };
-    if(!hasWebGLSupport()){
-      fail("Bu cihaz WebGL desteklemiyor; 3D görünüm kullanılamıyor. 2D saha çalışmaya devam ediyor.");
-      return ()=>{cancelled=true;};
-    }
-    loadThreeJs().then(THREE=>{
-      if(cancelled||!mountRef.current) return;
-      try{
-        inst=createPitch3DScene(THREE,mountRef.current,{
-          getCameraMode:()=>camModeRef.current,
-          paused:pausedRef.current,
-          interactive:interactiveRef.current,
-          day:!!day,
-          venue:venueRef.current||null,
-          onContextLost:()=>fail("3D grafik bağlamı kaybedildi. Bölümü kapatıp yeniden açmayı dene."),
-          // destroy'u render çağrısının dışında yap (döngü zaten durdu)
-          onRenderError:(err)=>setTimeout(()=>fail("3D çizimde bir hata oluştu; 3D görünüm kapatıldı. 2D saha çalışmaya devam ediyor.",err),0),
-        });
-      }catch(err){
-        fail("3D görünüm başlatılamadı. 2D saha çalışmaya devam ediyor.",err);
+    // Kampüs renderer'ı az önce bırakıldıysa GPU/WebGL slotunun boşalması için ~180 ms bekle (three3d.js)
+    const start=()=>{
+      if(cancelled) return;
+      if(!hasWebGLSupport()){
+        fail("Bu cihaz WebGL desteklemiyor; 3D görünüm kullanılamıyor. 2D saha çalışmaya devam ediyor.");
         return;
       }
-      instRef.current=inst;
-      setStatus("ready");
-      try{cbRef.current.onReady&&cbRef.current.onReady(inst.api);}catch(e){console.error("[Pitch3D] onReady hatası",e);}
-      // Duraklatılmış kurulduysa onReady'de eklenen nesneler de görünsün
-      if(inst&&pausedRef.current) inst.renderOnce();
-    }).catch(err=>{
-      fail("3D kütüphanesi yüklenemedi (internet bağlantını kontrol et). 2D saha çalışmaya devam ediyor.",err);
-    });
-    return ()=>{cancelled=true; instRef.current=null; if(inst){inst.destroy();inst=null;}};
+      loadThreeJs().then(THREE=>{
+        if(cancelled||!mountRef.current) return;
+        try{
+          inst=createPitch3DScene(THREE,mountRef.current,{
+            getCameraMode:()=>camModeRef.current,
+            paused:pausedRef.current,
+            interactive:interactiveRef.current,
+            day:!!day,
+            venue:venueRef.current||null,
+            onContextLost:()=>fail("3D grafik bağlamı kaybedildi. Bölümü kapatıp yeniden açmayı dene."),
+            // destroy'u render çağrısının dışında yap (döngü zaten durdu)
+            onRenderError:(err)=>setTimeout(()=>fail("3D çizimde bir hata oluştu; 3D görünüm kapatıldı. 2D saha çalışmaya devam ediyor.",err),0),
+          });
+        }catch(err){
+          fail("3D görünüm başlatılamadı. 2D saha çalışmaya devam ediyor.",err);
+          return;
+        }
+        instRef.current=inst;
+        setStatus("ready");
+        try{cbRef.current.onReady&&cbRef.current.onReady(inst.api);}catch(e){console.error("[Pitch3D] onReady hatası",e);}
+        // Duraklatılmış kurulduysa onReady'de eklenen nesneler de görünsün
+        if(inst&&pausedRef.current) inst.renderOnce();
+      }).catch(err=>{
+        fail("3D kütüphanesi yüklenemedi (internet bağlantını kontrol et). 2D saha çalışmaya devam ediyor.",err);
+      });
+    };
+    const wait=typeof webgl3dReleaseDelay==="function"?webgl3dReleaseDelay():0;
+    if(wait>0) waitT=setTimeout(start,wait); else start();
+    return ()=>{cancelled=true; clearTimeout(waitT); instRef.current=null; if(inst){inst.destroy();inst=null;}};
   },[]);
 
   useEffect(()=>{ if(instRef.current) instRef.current.setPaused(paused); },[paused]);

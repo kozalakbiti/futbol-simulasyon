@@ -1491,6 +1491,7 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
       if(pmrem) pmrem.dispose();
       if(renderer){
         renderer.dispose(); try{ renderer.forceContextLoss(); }catch(e){}
+        if(typeof webgl3dMarkReleased==="function") webgl3dMarkReleased();   // 3D maç sahnesi ~180 ms bekler
         const cv=renderer.domElement; if(cv&&cv.parentNode) cv.parentNode.removeChild(cv);
       }
       apiRef.current=null; renderer=null; scene=null;
