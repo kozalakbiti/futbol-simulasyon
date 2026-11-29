@@ -306,3 +306,169 @@ function AudioPlayer(){
     </div>}
   </>);
 }
+
+// ═══════════════════════════════════════════════════════════════
+// ARKA PLAN MÜZİĞİ — ÇALMA LİSTESİ (assets/audio/*.mp3)
+// • İki liste: "menu" (menü/kampüs) ve "euro" (Avrupa kupası paneli açıkken veya sıradaki maç CL/UEFA/CON ise).
+//   Liste karışık sırayla çalar; parça bitince (ended) sıradakine geçer, liste bitince yeniden karıştırılır.
+// • Autoplay engeli: ilk dokunuş/tuşta açılır, 0 → MUSIC_VOLUME yumuşak geçiş (fade-in).
+// • 3D maç sırasında (setSuspended) ve sekme arka plandayken duraklar; sonra kaldığı yerden devam eder.
+// • Aç/Kapat tercihi localStorage'da (MUSIC_PREF_KEY). Maç içi efekt seslerine (overlay.js) dokunmaz.
+// • Yükleme anında yalnız pencere dinleyicileri kurulur; Audio öğesi ilk gerektiğinde oluşturulur.
+// ═══════════════════════════════════════════════════════════════
+const MUSIC_PREF_KEY="fcym_music_on";
+const MUSIC_VOLUME=0.35;
+const MUSIC_PLAYLISTS={
+  menu:[1,2,3,4,5].map(i=>"./assets/audio/menu-theme"+i+".mp3"),
+  euro:[1,2,3].map(i=>"./assets/audio/avrupa-kupalari-theme"+i+".mp3"),
+};
+
+const MusicManager=(function(){
+  const st={enabled:true,unlocked:false,suspended:false,hidden:false,nextEuro:false,euroViews:0,
+    list:"menu",queue:[],last:null,errors:0,switching:false};
+  try{ const v=localStorage.getItem(MUSIC_PREF_KEY); if(v!==null) st.enabled=v!=="0"; }catch(e){}
+  let audio=null, fadeTimer=null, armed=false;
+  const subs=new Set();
+  const emit=()=>subs.forEach(f=>{ try{ f(); }catch(e){} });
+
+  function el(){
+    if(!audio&&typeof Audio!=="undefined"){
+      audio=new Audio();
+      audio.preload="auto";
+      audio.volume=0;
+      audio.addEventListener("ended",()=>{ st.errors=0; playNext(); });
+      audio.addEventListener("playing",()=>{ st.errors=0; });
+      audio.addEventListener("error",()=>{
+        if(!audio.getAttribute("src")) return;
+        st.errors++;
+        // Bozuk/eksik dosyada sıradakine geç; tüm liste hatalıysa dur (sonsuz döngü yok)
+        if(st.errors<MUSIC_PLAYLISTS[st.list].length) setTimeout(playNext,300);
+      });
+    }
+    return audio;
+  }
+  const wanted=()=>st.enabled&&st.unlocked&&!st.suspended&&!st.hidden;
+  const wantList=()=>(st.euroViews>0||st.nextEuro)?"euro":"menu";
+
+  function stopFade(){ if(fadeTimer){ clearInterval(fadeTimer); fadeTimer=null; } }
+  function fadeTo(target,ms,done){
+    stopFade();
+    const a=el(); if(!a) return;
+    const from=a.volume, steps=Math.max(1,Math.round(ms/50));
+    let i=0;
+    fadeTimer=setInterval(()=>{
+      i++;
+      a.volume=Math.max(0,Math.min(1,from+(target-from)*i/steps));
+      if(i>=steps){ stopFade(); if(done) done(); }
+    },50);
+  }
+  function clearSrc(){
+    const a=el(); if(!a) return;
+    stopFade(); a.pause(); a.volume=0;
+    if(a.getAttribute("src")){ a.removeAttribute("src"); try{ a.load(); }catch(e){} }
+  }
+  function refill(){
+    const all=MUSIC_PLAYLISTS[st.list].slice();
+    for(let i=all.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [all[i],all[j]]=[all[j],all[i]]; }
+    if(all.length>1&&all[0]===st.last) all.push(all.shift()); // aynı parça arka arkaya gelmesin
+    st.queue=all;
+  }
+  function start(){
+    const a=el(); if(!a) return;
+    let p;
+    try{ p=a.play(); }catch(e){ p=null; }
+    if(p&&p.then){
+      p.then(()=>{ if(wanted()) fadeTo(MUSIC_VOLUME,1500); else a.pause(); })
+       .catch(e=>{ if(e&&e.name==="NotAllowedError"){ st.unlocked=false; armUnlock(); } });
+    } else fadeTo(MUSIC_VOLUME,1500);
+  }
+  function playNext(){
+    const a=el(); if(!a) return;
+    st.switching=false;
+    if(!st.queue.length) refill();
+    const src=st.queue.shift();
+    st.last=src;
+    stopFade(); a.volume=0; a.src=src;
+    emit();
+    if(wanted()) start();
+  }
+  function sync(){
+    const a=el(); if(!a) return;
+    const want=wantList();
+    if(want!==st.list){
+      st.list=want; st.queue=[];
+      if(wanted()&&!a.paused&&a.getAttribute("src")){
+        st.switching=true;
+        fadeTo(0,600,()=>playNext());
+        return;
+      }
+      st.switching=false;
+      clearSrc(); // duraklatılmışken liste değişti: devamında yeni listeden başla
+    }
+    if(st.switching){ if(wanted()) return; st.switching=false; clearSrc(); }
+    if(wanted()){
+      if(!a.getAttribute("src")) playNext();
+      else if(a.paused) start();
+      else if(!fadeTimer&&a.volume<MUSIC_VOLUME) fadeTo(MUSIC_VOLUME,800);
+    } else if(!a.paused){
+      if(st.hidden){ stopFade(); a.pause(); a.volume=0; }
+      else fadeTo(0,500,()=>{ if(!wanted()) a.pause(); });
+    }
+  }
+
+  // Autoplay kilidi: tarayıcılar sesi yalnız kullanıcı etkileşiminde açar (dokunuşta pointerup/touchend sayılır)
+  const GESTURES=["pointerup","touchend","click","keydown"];
+  function onGesture(e){
+    const t=e&&e.target;
+    if(t&&t.closest&&t.closest("[data-music-ctl]")) return; // müzik düğmesi kendi işini yapar
+    st.unlocked=true; disarm(); sync();
+  }
+  function armUnlock(){
+    if(armed||typeof window==="undefined") return;
+    armed=true; GESTURES.forEach(g=>window.addEventListener(g,onGesture,true));
+  }
+  function disarm(){
+    if(!armed) return;
+    armed=false; GESTURES.forEach(g=>window.removeEventListener(g,onGesture,true));
+  }
+  armUnlock();
+  if(typeof document!=="undefined"){
+    document.addEventListener("visibilitychange",()=>{ st.hidden=document.hidden; sync(); });
+  }
+
+  return{
+    isOn:()=>st.enabled,
+    subscribe(f){ subs.add(f); return()=>subs.delete(f); },
+    toggle(){
+      // Kilit henüz açılmadıysa ilk basış "aç" demektir
+      if(!st.unlocked){ st.unlocked=true; st.enabled=true; disarm(); }
+      else st.enabled=!st.enabled;
+      try{ localStorage.setItem(MUSIC_PREF_KEY,st.enabled?"1":"0"); }catch(e){}
+      sync(); emit();
+    },
+    next(){
+      if(!st.enabled) return;
+      st.unlocked=true; disarm();
+      if(wantList()!==st.list){ st.list=wantList(); st.queue=[]; }
+      playNext();
+    },
+    setSuspended(v){ v=!!v; if(st.suspended===v) return; st.suspended=v; sync(); },
+    setNextEuro(v){ v=!!v; if(st.nextEuro===v) return; st.nextEuro=v; sync(); },
+    euroView(delta){ st.euroViews=Math.max(0,st.euroViews+delta); sync(); },
+  };
+})();
+
+// Üst bilgi çubuğu: tek dokunuşla müzik Aç/Kapat + sonraki parça
+function MusicToggleButton({style={}}){
+  const [on,setOn]=useState(()=>MusicManager.isOn());
+  useEffect(()=>MusicManager.subscribe(()=>setOn(MusicManager.isOn())),[]);
+  const btn={display:"inline-flex",alignItems:"center",justifyContent:"center",cursor:"pointer",
+    padding:"4px 7px",borderRadius:5,background:C.surface,border:`1px solid ${on?C.ac2:C.brd}`,
+    color:on?C.ac2:C.dim,fontSize:".7rem",fontFamily:"inherit",lineHeight:1,...style};
+  return(<>
+    <button data-music-ctl="1" onClick={()=>MusicManager.toggle()} title={on?"Müziği kapat":"Müziği aç"} style={btn}>
+      {on?"🎵":"🔇"}
+    </button>
+    {on&&<button data-music-ctl="1" onClick={()=>MusicManager.next()} title="Sonraki parça" style={{...btn,border:`1px solid ${C.brd}`,color:C.dim}}>⏭</button>}
+  </>);
+}

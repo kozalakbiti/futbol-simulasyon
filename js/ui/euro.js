@@ -52,6 +52,8 @@ function EuroSwissPanel({season,comp,clubName,db}){
   const meta=EURO_META[comp]||EURO_META.CL;
   const tbl=season&&season[EURO_TABLE_KEY[comp]];
   const [view,setView]=useState("tablo");
+  // Avrupa paneli görünürken arka planda Avrupa kupası çalma listesi (MusicManager, js/core/audio.js)
+  useEffect(()=>{ MusicManager.euroView(1); return()=>MusicManager.euroView(-1); },[]);
   const acc=meta.color, rgb=meta.rgb;
   if(!tbl){
     return(

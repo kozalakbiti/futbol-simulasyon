@@ -1284,6 +1284,10 @@ function App(){
   // Canlı str: rivalAI güncellemelerini ana ekrana da yansıt
   const nextFixLiveStr=nextFix?(season.teams.find(t=>t.n===nextFix.opp)?.str||nextFix.str):70;
   const nextFixLive=nextFix?{...nextFix,str:nextFixLiveStr}:nextFix;
+  // Arka plan müziği (js/core/audio.js MusicManager): sıradaki maç Avrupa kupasıysa Avrupa listesi; 3D maçta duraklat
+  const nextIsEuro=gameScreen==="playing"&&!!nextFix&&(nextFix.comp==="CL"||nextFix.comp==="UEFA"||nextFix.comp==="CON");
+  useEffect(()=>{ MusicManager.setNextEuro(nextIsEuro); },[nextIsEuro]);
+  useEffect(()=>{ MusicManager.setSuspended(!!matchOverlay); },[matchOverlay]);
 
   // ── DERBİ & BÜYÜK MAÇ TESPİTİ ──────────────────────────────
   const DERBY_PAIRS={
@@ -3954,6 +3958,7 @@ function App(){
               {saveStatus==="saving"?"⏳":saveStatus==="saved"?"✅":<AppIcon name="save" size={12}/>}
               <span style={{fontSize:".5rem"}}>{saveStatus==="saving"?"Kaydediliyor":saveStatus==="saved"?"Kaydedildi":"Kaydet"}</span>
             </button>
+            <MusicToggleButton/>
             <ThemeToggleButton compact style={{borderRadius:5,padding:"4px 7px"}}/>
             <button onClick={()=>setShowExitConfirm(true)} title="Ana Menü"
               style={{background:C.surface,border:`1px solid rgba(77,166,255,0.22)`,
