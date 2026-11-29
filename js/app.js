@@ -501,19 +501,48 @@ function App(){
         history:[entry,...(prev.history||[])].slice(0,40)};
     });
   };
-  // İtibar başlangıç hesabı — lig seviyesi + takım gücü
+  // İtibar başlangıç hesabı — kulüp gücü (str) + lig prestiji (15-95 skalası)
+  //   2. ligler (1. Lig, İngiliz 2. Ligi): 15-30
+  //   Büyük 5 lig: 90+ str → 85-95 · 82-89 → 72-84 · 75-81 → 60-71 · 68-74 → 48-58 · 58-67 → 32-47
+  //   Elit Lig: Galatasaray FC (84) ≈ 55 · Fenerbahce FC (82) ≈ 53 · Besiktas FC (78) ≈ 50 · orta/alt (58-67) 32-47
+  //   Diğer Avrupa (Portekiz, Hollanda…): SL Benfica (84) ≈ 68 · FC Porto (83) ≈ 67
+  const INIT_REP_CURVES={
+    second:[[50,15],[54,15],[73,30]],
+    big5:  [[50,22],[58,32],[67,47],[68,48],[74,58],[75,60],[81,71],[82,72],[89,84],[90,85],[95,95]],
+    elit:  [[50,22],[58,32],[67,45],[74,48],[78,50],[82,53],[84,55],[90,60]],
+    euro:  [[50,22],[58,32],[67,45],[75,55],[84,68],[90,75]],
+  };
   const calcInitialRep=(league,teamStr)=>{
-    // Lig taban itibarı
-    const LIG_BASE={
-      "Elit Lig":38,"1. Lig":12,
-      "İngiliz Ligi":52,"İspanyol Ligi":50,"Alman Ligi":48,"İtalyan Ligi":46,"Fransız Ligi":42,
-      "Hollanda Ligi":36,"Portekiz Ligi":34,"İngiliz 2. Ligi":30,"Scottish Prem":28,"MLS":22,"Saudi Pro League":25,
-    };
-    const base=LIG_BASE[league]||20;
-    // Takım gücü bonusu: her 5 OVR puanı için +3, lig bazından
-    // 65 str = ortalama, 80 str = güçlü, 55 str = zayıf
-    const strBonus=Math.round((teamStr-65)*0.5);
-    return Math.max(5,Math.min(80,base+strBonus));
+    const s=Number.isFinite(Number(teamStr))?Number(teamStr):60;
+    const big5=["İngiliz Ligi","İspanyol Ligi","Alman Ligi","İtalyan Ligi","Fransız Ligi"];
+    const P=(league==="1. Lig"||league==="İngiliz 2. Ligi")?INIT_REP_CURVES.second
+      :big5.includes(league)?INIT_REP_CURVES.big5
+      :league==="Elit Lig"?INIT_REP_CURVES.elit
+      :INIT_REP_CURVES.euro;
+    let rep=P[0][1];
+    if(s>=P[P.length-1][0]) rep=P[P.length-1][1];
+    else for(let i=1;i<P.length;i++){ if(s<=P[i][0]){ const [x0,y0]=P[i-1],[x1,y1]=P[i]; rep=s<=x0?y0:y0+(y1-y0)*(s-x0)/(x1-x0); break; } }
+    const cap=P===INIT_REP_CURVES.second?30:95;
+    return Math.max(5,Math.min(cap,Math.round(rep)));
+  };
+
+  // ── Kademeli itibar kuralları (birebir puan; ölçek/çarpan uygulanmaz) ──
+  //   Avrupa: ASK 1× · AL 0.5× · KL 1/3×  (lig maçı G/M · üst tur geçme/elenme · ÇF/YF geçme · şampiyon)
+  const EURO_REP={
+    CL:  {w:2,l:-2,ko:4,koOut:-4,qf:6,sf:12,champ:24},
+    UEFA:{w:1,l:-1,ko:2,koOut:-2,qf:3,sf:6, champ:12},
+    CON: {w:1,l:-1,ko:1,koOut:-1,qf:2,sf:4, champ:8},
+  };
+  // Birebir itibar değişimi: 0 puan → Son Hareketler'e satır eklenmez
+  const updateRepExact=(delta,reason)=>{
+    const d=Math.round(Number(delta)||0);
+    if(d===0) return;
+    setRep(prev=>{
+      const npts=Math.max(0,Math.min(100,(prev.pts||0)+d));
+      if(npts===prev.pts) return prev;
+      const entry={reason,delta:npts-prev.pts,pts:npts,date:new Date().toLocaleDateString("tr-TR")};
+      return{...prev,pts:npts,history:[entry,...(prev.history||[])].slice(0,30)};
+    });
   };
 
   const updateRep=(delta,reason,lg,raw=false)=>{
@@ -1285,10 +1314,10 @@ function App(){
       setTimeout(()=>showToast(`🔥 DERBİ HAFTASI! Sıradaki rakip: ${nextFix.opp} — Hazır mısın?`,5000),1500);
     }
 
-    // ── Derbi galibiyeti extra itibar ──
-    if(isDerbyMatch){
-      const derbDelta=result.res==="W"?8:result.res==="D"?2:-4;
-      setTimeout(()=>updateRep(derbDelta,`Derbi maçı ${result.res==="W"?"galibiyeti":result.res==="D"?"beraberliği":"mağlubiyeti"}: ${clubName} - ${fix.opp}`,season.league||"1. Lig"),600);
+    // ── Derbi itibarı: Galibiyet +2 · Mağlubiyet −3 · Beraberlik 0 ──
+    if(isDerbyMatch&&fix.comp!=="HAZ"){   // hazırlık maçı derbi sayılmaz (0 puan)
+      const derbDelta=result.res==="W"?2:result.res==="L"?-3:0;
+      if(derbDelta) setTimeout(()=>updateRepExact(derbDelta,`Derbi maçı ${result.res==="W"?"galibiyeti":"mağlubiyeti"}: ${clubName} - ${fix.opp}`),600);
       if(result.res==="W") setTimeout(()=>showToast(`🏆 DERBİ GALİBİYETİ! +${derbDelta} itibar kazandın!`,4000),800);
     }
 
@@ -1678,7 +1707,6 @@ function App(){
           addNews({type:"match",player:"Kupa",club:opp,val:0,detail:`🏆 Son 16: ${opp} ile eşleştiniz`,date:new Date().toLocaleDateString("tr-TR")});
         } else {
           setSeason(p=>({...p,kupaSonuc:{...p.kupaSonuc,elendi:true}}));
-          updateRep(-4,"Kupadan grup aşamasında erken elenme",season.league||"1. Lig");
           setTimeout(()=>showToast("❌ Kupa grup aşamasından elendинiz",3000),500);
         }
       }
@@ -1712,7 +1740,6 @@ function App(){
           setTimeout(()=>showToast(`❌ Kupa Son 16'da elendинiz${penMsg}`,3000),penMsg?4500:500);
           addNews({type:"match",player:"Kupa",club:fix.opp,val:0,detail:`❌ Son 16'da ${fix.opp}'e elendik${penMsg}`,date:new Date().toLocaleDateString("tr-TR")});
           setSeason(p=>({...p,kupaSonuc:{...p.kupaSonuc,elendi:true}}));
-          updateRep(-3,"Kupadan Son 16'da elenme",season.league||"1. Lig");
         }
       }
 
@@ -1746,7 +1773,6 @@ function App(){
           setTimeout(()=>showToast(`❌ Kupa Çeyrek Finale elendiniz${penMsg}`,3000),penMsg?4500:500);
           addNews({type:"match",player:"Kupa",club:fix.opp,val:0,detail:`❌ Çeyrek Final'de ${fix.opp}'e elendik${penMsg}`,date:new Date().toLocaleDateString("tr-TR")});
           setSeason(p=>({...p,kupaSonuc:{...p.kupaSonuc,elendi:true}}));
-          updateRep(-2,"Kupadan çeyrek finalde elenme",season.league||"1. Lig");
         }
       }
 
@@ -1778,7 +1804,6 @@ function App(){
           addNews({type:"match",player:"Kupa",club:opp,val:0,detail:`🏆🏆 Kupa FİNALİ! ${opp} ile - Mayıs${penMsg}`,date:new Date().toLocaleDateString("tr-TR")});
         } else {
           setSeason(p=>({...p,kupaSonuc:{...p.kupaSonuc,elendi:true}}));
-          updateRep(-1,"Kupadan yarı finalde elenme",season.league||"1. Lig");
           setTimeout(()=>showToast(`❌ Kupa Yarı Final'de elendiniz${penMsg}`,3000),penMsg?4500:500);
           addNews({type:"match",player:"Kupa",club:fix.opp,val:0,detail:`❌ Yarı Final'de ${fix.opp}'e elendik${penMsg}`,date:new Date().toLocaleDateString("tr-TR")});
         }
@@ -1806,6 +1831,10 @@ function App(){
               addNews({type:"match",player:"Kupa",club:fix.opp,val:0,detail:`😔 Kupa Finali penaltılarda kaybedildi ${finalPen.myPens}-${finalPen.opPens}`,date:new Date().toLocaleDateString("tr-TR")});
             }
           },2500);
+        }
+        // Ulusal kupa itibarı (birebir): Şampiyon +4 · Finalist +2
+        if(finalRes2!=="D"||finalPen!=null){
+          setTimeout(()=>updateRepExact(ztkWonFinal?4:2,ztkWonFinal?"🏆 Ulusal Kupa Şampiyonluğu":"Ulusal Kupa Finalisti"),ztkWonFinal?3000:1500);
         }
         // Şampiyonluk state'ini burada set et (race condition önlemi)
         if(ztkWonFinal){
@@ -2045,9 +2074,9 @@ function App(){
         });
         if(addFix.length) upd={...upd,fixture:sortFixture([...upd.fixture,...addFix])};
         const fmtEuro=(v)=>v>=1000?(v/1000).toFixed(1)+"M€":v+"K€";
-        const repTab={r16:[6,3,2],qf:[8,4,3],sf:[12,6,4],fin:[16,8,5]};
+        // Avrupa itibarı: EURO_REP (ASK 1× · AL 0.5× · KL 1/3×) — birebir puan
         evAll.forEach(e=>{
-          const meta=EURO_META[e.comp], prim=EURO_PRIM[e.comp], ci=EURO_COMP_LIST.indexOf(e.comp);
+          const meta=EURO_META[e.comp], prim=EURO_PRIM[e.comp], ci=EURO_COMP_LIST.indexOf(e.comp), er=EURO_REP[e.comp]||EURO_REP.CON;
           const tbl=upd[EURO_TABLE_KEY[e.comp]];
           const mine=!!(tbl&&tbl.teams.some(t=>t.me));
           const payPrim=(k,label,delay)=>setTimeout(()=>{
@@ -2057,6 +2086,7 @@ function App(){
           if(e.type==="league_end"&&mine&&e.myRank){
             if(e.myRank<=8){
               setTimeout(()=>showToast(`🎉 ${meta.icon} ${meta.name} lig aşamasını ${e.myRank}. bitirdik — doğrudan Son 16!`,4500),600);
+              setTimeout(()=>updateRepExact(er.ko,`${meta.name} lig aşaması ilk 8 — doğrudan Son 16`),2000);
             } else if(e.myRank<=24){
               const meN=(tbl.teams.find(x=>x.me)||{}).n;
               const tie=(tbl.ko.po||[]).find(t=>t.a===meN||t.b===meN);
@@ -2065,7 +2095,7 @@ function App(){
               payPrim("playoff","Play-Off",1500);
             } else {
               setTimeout(()=>showToast(`😔 ${meta.icon} ${meta.name} lig aşamasında ${e.myRank}. sırada kalıp elendik.`,4000),600);
-              setTimeout(()=>updateRep(-5,`${meta.name} lig aşamasında elenme`,season.league||"Elit Lig"),2000);
+              setTimeout(()=>updateRepExact(er.koOut,`${meta.name} lig aşamasında elenme`),2000);
             }
           }
           if(e.type==="round_start"&&e.tie){
@@ -2074,24 +2104,26 @@ function App(){
             const lbl=EURO_KO_LABEL[e.round];
             setTimeout(()=>showToast(e.round==="fin"?`🏆🌟 ${meta.name} FİNALİNDEYİZ! Rakip: ${opp}`:`🏆 ${meta.name} ${lbl}: ${opp} ile eşleştik.`,4500),900);
             payPrim(EURO_PRIM_ROUND[e.round],lbl,1800);
-            const rp=repTab[e.round];
-            if(rp) setTimeout(()=>updateRep(rp[ci],`${meta.name} ${lbl} Turuna Çıktı`,season.league||"Elit Lig"),2000);
           }
           if(e.type==="tie_end"&&!e.won){
             const pen=e.pen?" (penaltılarla)":"";
             setTimeout(()=>showToast(e.round==="fin"?`😔 ${meta.name} Finalini kaybettik${pen}. Gururluyuz!`:`😔 ${meta.name} ${EURO_KO_LABEL[e.round]} turunda elendik${pen} — rakip: ${e.opp}`,4000),900);
-            const earlyPen={po:-4,r16:-3,qf:-2}[e.round];             // erken eleme cezası
-            if(earlyPen) setTimeout(()=>updateRep(earlyPen,`${meta.name} ${EURO_KO_LABEL[e.round]} turunda elenme`,season.league||"Elit Lig"),2000);
+            // Elenme cezası yalnız Play-Off / Son 16'da (ÇF ve sonrası elenme: ceza yok)
+            if(e.round==="po"||e.round==="r16") setTimeout(()=>updateRepExact(er.koOut,`${meta.name} ${EURO_KO_LABEL[e.round]} turunda elenme`),2000);
+          }
+          // Tur geçme: Play-Off / Son 16 → üst tur · Çeyrek Final · Yarı Final (final → şampiyonluk ayrı)
+          if(e.type==="tie_end"&&e.won&&e.round!=="fin"){
+            const gain=e.round==="po"||e.round==="r16"?er.ko:e.round==="qf"?er.qf:e.round==="sf"?er.sf:0;
+            if(gain) setTimeout(()=>updateRepExact(gain,`${meta.name} ${EURO_KO_LABEL[e.round]} turu geçildi`),2000);
           }
           if(e.type==="tie_end"&&e.round==="fin"){
             payPrim("finalist","Finalist",600);
-            if(!e.won) updateRep([10,5,3][ci],`${meta.name} — Final Kaybı (Finalist)`,season.league||"Elit Lig");
           }
           if(e.type==="champion"){
             if(e.me){
               setTimeout(()=>showToast(`🏆🎉🎊 ${meta.upper} KUPASINI KAZANDIK!`,6000),500);
               payPrim("sampiyon","Şampiyonluk",3500);
-              setTimeout(()=>updateRep([16,8,5][ci],`🏆 ${meta.name} Şampiyonluğu`,season.league||"Elit Lig"),3000);
+              setTimeout(()=>updateRepExact(er.champ,`🏆 ${meta.name} Şampiyonluğu`),3000);
             }
             const trKey=e.comp==="CL"?"cl":e.comp==="UEFA"?"uefal":"con";
             setCareerStats(cs=>({...cs,
@@ -2177,17 +2209,17 @@ function App(){
         const meIdx=lgT.findIndex(t=>t.me);
         const rank2=meIdx>=0?meIdx+1:lgT.length; // bulunamazsa son sıra (güvenli varsayım)
         const myPts=(lgT.find(t=>t.me)||{pts:0}).pts;
-        if(rank2===1&&lg2==="Elit Lig") updateRep(7,"Süper Lig Şampiyonluğu",lg2);
-        else if(rank2===1) updateRep(12,"Lig Şampiyonluğu",lg2);
-        else if(rank2<=3&&lg2==="1. Lig") updateRep(10,"Süper Lig yükselmesi",lg2);
-        else if(rank2<=3&&lg2==="İngiliz 2. Ligi") updateRep(10,"İngiliz Ligi yükselmesi",lg2);
-        else if(rank2<=2) updateRep(6,"Üst 2 Bitiş (ASK hakkı)",lg2);
-        else if(rank2<=4) updateRep(7,"Avrupa Ligi",lg2);
-        else if(rank2<=6) updateRep(3,"Üst sıra bitiş",lg2);
-        else if(rank2>lgT.length-3&&lg2==="Elit Lig") updateRep(-18,"Küme düşme: TFF 1. Lig",lg2);
-        else if(rank2>lgT.length-3&&lg2==="İngiliz Ligi") updateRep(-18,"Küme düşme: İngiliz 2. Ligi",lg2);
-        else if(rank2>=lgT.length-2) updateRep(-10,"Alt sıra bitiş",lg2);
-        else updateRep(1,"Sezon tamamlandı",lg2);
+        // Sezon sonu lig derecesi (birebir): 1. +8 · 2. +6 · 3. +4 · küme düşme cezası korunur · diğer sıralar 0
+        {
+          const promo=(lg2==="1. Lig"||lg2==="İngiliz 2. Ligi")&&rank2<=3;
+          const lgLbl=lg2==="Elit Lig"?"Süper Lig":lg2;
+          const tag=promo?" (yükselme)":"";
+          if(rank2===1) updateRepExact(8,`🏆 ${lgLbl} Şampiyonluğu${tag}`);
+          else if(rank2===2) updateRepExact(6,`${lgLbl} 2. bitiş${tag}`);
+          else if(rank2===3) updateRepExact(4,`${lgLbl} 3. bitiş${tag}`);
+          else if(rank2>lgT.length-3&&lg2==="Elit Lig") updateRep(-18,"Küme düşme: TFF 1. Lig",lg2);
+          else if(rank2>lgT.length-3&&lg2==="İngiliz Ligi") updateRep(-18,"Küme düşme: İngiliz 2. Ligi",lg2);
+        }
         // ── Kariyer istatistiklerini güncelle ──
         const myTeamEnd=lgT.find(t=>t.me)||{w:0,d:0,l:0,gf:0,ga:0,pts:0};
         setCareerStats(prev=>{
@@ -2363,17 +2395,15 @@ function App(){
       showToast(result.res==="W"?`⚽ GALİBİYET! ${fix.opp} ${score}`:result.res==="L"?`😔 Mağlubiyet: ${fix.opp} ${score}`:`🤝 Beraberlik: ${fix.opp} ${score}`);
     }
     var rLg=season.league||"1. Lig";
-    // Maç bazı rep: net sabit değerler (raw=true → çarpan yok)
-    if(result.res==="W"){
-      const repGain=fix.comp==="CL"?3:fix.comp==="UEFA"?3:fix.comp==="CON"?2:fix.comp==="ZTK"?2:1;
-      updateRep(repGain,"Galibiyet: "+fix.opp,rLg,true);
-    } else if(result.res==="L"){
-      // Mağlubiyet: -2 (güçlü rakip) … -4 (zayıf rakip); favoriyken kaybetmek ekstra -1/-2
-      const favGap=calcMyStr()-(fix.str||65);
-      const favPen=favGap>=10?-2:favGap>=4?-1:0;
-      updateRep((fix.str>=75?-2:fix.str>=65?-3:-4)+favPen,"Mağlubiyet: "+fix.opp+(favPen?" (favoriyken)":""),rLg,true);
+    // Maç bazı rep: YALNIZ Avrupa kupası lig aşaması maçları (ASK ±2 · AL ±1 · KL ±1).
+    // Sıradan lig, ulusal kupa ve hazırlık maçları 0 puan (Son Hareketler'e satır eklenmez); derbi yukarıda.
+    const euroR=EURO_REP[fix.comp];
+    if(euroR&&fix.round==="Lig Aşaması"&&!isDerbyMatch){
+      const mName=(EURO_META[fix.comp]||{}).name||fix.comp;
+      if(result.res==="W") updateRepExact(euroR.w,`${mName} lig aşaması galibiyeti: ${fix.opp}`);
+      else if(result.res==="L") updateRepExact(euroR.l,`${mName} lig aşaması mağlubiyeti: ${fix.opp}`);
     }
-    // Beraberlik: itibar değişmez (Avrupa dahil)
+    // Beraberlik: itibar değişmez
     // Taraftar memnuniyeti — maç sonucuna göre
     const goalDiff=result.myG-result.opG;
     if(result.res==="W"){
@@ -3578,7 +3608,11 @@ function App(){
       setStartingXI(initRes);
 
       // ── İtibar — seçilen takım gücüne + lig'e göre ──────────────
-      const teamStr=selT?selT.str:65;
+      // Kulüp gücü: seçilen takımın str'si; yoksa başlangıç kadrosunun en iyi 11 OVR ortalaması (sabit 65 değil)
+      const teamStr=(selT&&Number.isFinite(Number(selT.str)))?Number(selT.str):(()=>{
+        const o=finalInitSquad.map(p=>p.ovr||0).sort((a,b)=>b-a).slice(0,11);
+        return o.length?Math.round(o.reduce((a,b)=>a+b,0)/o.length):60;
+      })();
       const initRepPts=calcInitialRep(lg,teamStr);
       setRep({pts:initRepPts,history:[{
         reason:`${cn} ile ${lg}'ye başlangıç (${teamStr} güç)`,
@@ -3758,7 +3792,7 @@ function App(){
       // Senaryo bütçesi: maaş yükü + senaryo çarpanı ile elde edilen bütçe (en az maaş+1000)
       const scenTr=Math.max(initSalTotal+1000, Math.round(baseTr*(scen.budgetMult||1.0)));
       const scenWg=Math.round(baseWg*(scen.budgetMult||1.0));
-      const scenRep=Math.max(5,Math.min(80,Math.round(calcInitialRep(lg,teamStr)*(scen.repMult||1.0))));
+      const scenRep=Math.max(5,Math.min(97,Math.round(calcInitialRep(lg,teamStr)*(scen.repMult||1.0))));
 
       setTransferBudget(scenTr);
       setWageBudget(scenWg);
@@ -4064,7 +4098,8 @@ function App(){
                   return;
                 }
                 setTransferOffer(pl);
-              }} transferWindowOpen={transferWindowOpen} currentMonth={currentMonth} recentlyTransferred={recentlyTransferred} weeklyOfferedPlayers={weeklyOfferedPlayers} currentWeek={season.week} pendingSquad={pendingSquad} squadFull={squad.length>=MAX_SQUAD} squadCount={squad.length} transferPace={transferPace} onPaceChange={setTransferPace} scenarioConstraint={activeScenario?.constraint||null}/>
+              }} transferWindowOpen={transferWindowOpen} currentMonth={currentMonth} recentlyTransferred={recentlyTransferred} weeklyOfferedPlayers={weeklyOfferedPlayers} currentWeek={season.week} pendingSquad={pendingSquad} squadFull={squad.length>=MAX_SQUAD} squadCount={squad.length} transferPace={transferPace} onPaceChange={setTransferPace} scenarioConstraint={activeScenario?.constraint||null}
+                myClubNames={[clubName,...((season.teams||[]).filter(t=>t.me).flatMap(t=>[t.n,t.name]))]} mySquad={squad}/>
             : page==="yetenek"    ? <PageYetenek onAction={showToast} squad={squad} youth={youth} clubName={clubName} squadFull={squad.length>=MAX_SQUAD} squadCount={squad.length} academyLevel={academyLevel} setAcademyLevel={setAcademyLevel} finans={finans} updateFinans={updateFinans} onDismissYouth={(id)=>setYouth(prev=>prev.filter(p=>p.id!==id))} onAddToSquad={(p)=>{
               if(squad.length>=MAX_SQUAD){showToast(`⛔ Kadro dolu! Maksimum ${MAX_SQUAD} oyuncu. Önce birini sat veya bırak.`,4000);return;}
               handleAddToSquad(p,"youth");addNews({type:"youth_promoted",player:p.n,club:clubName+" Altyapı",val:calcYouthPlayerVal(p),detail:`${p.age} yaşında, POT ${p.pot}`,date:new Date().toLocaleDateString("tr-TR")});showToast(p.n+" A takımına alındı!");}}/>            : page==="rehber"     ? (()=>{setTimeout(()=>{setTutorialOpen(true);setPage("home");},0);return null;})()
@@ -4411,7 +4446,6 @@ function App(){
                   date:new Date().toLocaleDateString("tr-TR")});
                 showToast("⏳ "+p.n+" imzaladı! Transfer penceresi açılınca kadroya katılacak.");
               }
-              if(updateRep) updateRep(p.ovr>=85?1:0,"Transfer: "+p.n,season.league||"1. Lig");
               setTransferOffer(null);
               // Transfer sonrası otomatik kayıt — tüm state güncellemeleri bittikten sonra kaydet
               setTimeout(()=>{

@@ -44,17 +44,50 @@ function PageItibar({rep,league}){
       </div>
       {/* Lig bilgisi kartı */}
       <div style={{background:"rgba(26,110,216,.06)",border:"1px solid rgba(26,110,216,.15)",borderRadius:8,padding:"10px 12px",marginBottom:12}}>
-        <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:6}}>
-          <span style={{fontSize:".5rem",color:C.dmr}}>Lig:</span>
-          <span style={{fontSize:".62rem",fontWeight:700,color:C.wh}}>{league}</span>
-          <span style={{marginLeft:"auto",fontSize:".62rem",fontWeight:700,color:ligInfo.col}}>İtibar Çarpanı {ligInfo.m}</span>
-        </div>
-        <div style={{fontSize:".52rem",color:"#ffd060",display:"flex",alignItems:"center",gap:4}}>
-          <span>⭐</span>
-          <span>{ligInfo.cl}</span>
-        </div>
-        <div style={{marginTop:4,fontSize:".44rem",color:C.dmr}}>Lig çarpanı kazanım ve kayıplara uygulanır. İtibar kazanmak zordur, kaybetmek kolaydır: mağlubiyet −2…−4, favoriyken kaybetmek ve kupadan erken elenmek ek ceza getirir; beraberlik itibarı değiştirmez.</div>
-        {pts>=70&&<div style={{marginTop:3,fontSize:".44rem",color:"#ffd060"}}>⚠️ 70+ itibar: kazanımlar daha seyrek, kayıplar daha sert.</div>}
+        {(()=>{
+          const lt=isLightTheme();
+          const strong=lt?"#0f172a":"#eef4ff";     // yüksek kontrastlı metin
+          const soft=lt?"#1e293b":"#c8d6ec";
+          const gold=lt?"#7a4b00":"#ffd060";
+          const cell={padding:"3px 4px",fontSize:".46rem",color:strong,fontWeight:700,textAlign:"center",borderBottom:`1px solid ${lt?"rgba(15,23,42,.12)":"rgba(255,255,255,.08)"}`};
+          const head={...cell,fontSize:".4rem",fontWeight:800,letterSpacing:.4,textTransform:"uppercase",color:soft};
+          const rows=[
+            ["Lig aşaması (G / M)","+2 / −2","+1 / −1","+1 / −1"],
+            ["Play-Off · Son 16 (geç / elen)","+4 / −4","+2 / −2","+1 / −1"],
+            ["Çeyrek Final geçme","+6","+3","+2"],
+            ["Yarı Final geçme","+12","+6","+4"],
+            ["Şampiyon","+24","+12","+8"],
+          ];
+          return(<>
+            <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:6}}>
+              <span style={{fontSize:".5rem",color:soft,fontWeight:600}}>Lig:</span>
+              <span style={{fontSize:".62rem",fontWeight:800,color:strong}}>{league}</span>
+            </div>
+            <div style={{fontSize:".52rem",color:gold,fontWeight:700,display:"flex",alignItems:"center",gap:4,marginBottom:8}}>
+              <span>⭐</span>
+              <span>{ligInfo.cl}</span>
+            </div>
+            <div style={{fontSize:".44rem",fontWeight:800,color:strong,letterSpacing:.6,textTransform:"uppercase",marginBottom:3}}>Avrupa Kupaları İtibarı</div>
+            <table style={{width:"100%",borderCollapse:"collapse",marginBottom:8}}>
+              <thead><tr>
+                <th style={{...head,textAlign:"left"}}>Aşama</th>
+                <th style={head}>ASK · 1×</th><th style={head}>AL · ½×</th><th style={head}>KL · ⅓×</th>
+              </tr></thead>
+              <tbody>{rows.map(r=>(
+                <tr key={r[0]}>
+                  <td style={{...cell,textAlign:"left",fontWeight:600}}>{r[0]}</td>
+                  <td style={cell}>{r[1]}</td><td style={cell}>{r[2]}</td><td style={cell}>{r[3]}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+            <div style={{fontSize:".46rem",color:strong,lineHeight:1.55}}>
+              <div><b>Derbi:</b> Galibiyet +2 · Mağlubiyet −3 · Beraberlik 0</div>
+              <div><b>Sezon sonu lig derecesi:</b> 1. +8 · 2. +6 · 3. +4</div>
+              <div><b>Ulusal Kupa:</b> Şampiyon +4 · Finalist +2</div>
+              <div style={{color:soft}}>Sıradan lig maçları, hazırlık maçları ve transferler itibarı değiştirmez (0 puan).</div>
+            </div>
+          </>);
+        })()}
       </div>
       <div style={{marginBottom:12}}>
         <div style={{fontSize:".5rem",color:C.dmr,letterSpacing:1,textTransform:"uppercase",marginBottom:5}}>Kademeler</div>

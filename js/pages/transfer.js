@@ -112,16 +112,49 @@ function PlayerCard({player,chance}){
   );
 }
 
-// Oyuncu gerçek piyasa değeri — potansiyel çarpanı dahil (liste ve teklif ekranı senkron)
+// Kulüp gücü önbelleği (DB'deki en iyi 11 OVR ortalaması) — piyasa değeri ve transfer isteği için
+let _trClubStrCache={n:-1,map:null};
+function transferClubStr(club){
+  if(!club||typeof DB==="undefined") return null;
+  if(_trClubStrCache.n!==DB.length||!_trClubStrCache.map){
+    const by={};
+    DB.forEach(p=>{ if(p.club&&p.st!=="free"){ (by[p.club]=by[p.club]||[]).push(p.ovr||0); } });
+    const map={};
+    Object.keys(by).forEach(c=>{ const a=by[c].sort((x,y)=>y-x).slice(0,11); map[c]=a.reduce((s,v)=>s+v,0)/a.length; });
+    _trClubStrCache={n:DB.length,map};
+  }
+  const v=_trClubStrCache.map[club];
+  return Number.isFinite(v)?v:null;
+}
+// Oyuncunun mevcut kulübünün çekiciliği (itibar ölçeği 0-100 + lig prestiji)
+function transferClubPull(player){
+  const s=transferClubStr(player.club);
+  const rep=s==null?40:Math.max(0,Math.min(100,(s-55)*2.2));   // güç 65 ≈ 22 · 75 ≈ 44 · 85 ≈ 66
+  return rep+transferLeaguePrestige(player.lg);
+}
+
+// ── Çok faktörlü piyasa değeri (M€) — liste, teklif ekranı ve kabul hesabı aynı fonksiyonu kullanır ──
+//  (a) mevcut OVR (DB değeri / OVR tabanı) · (b) yaş + potansiyel farkı (≤23 wonderkid ↑, ≥30 ↓)
+//  (c) mevcut kulübün gücü + lig seviyesi · (d) kalan sözleşme (1 yıl veya bitiyor → indirim)
 function calcEffectiveVal(player){
   if(player.st==="free") return calcFreePlayerVal(player);
-  const raw=player.val||0;
-  const pot=player.pot||player.ovr||70;
-  const gap=Math.max(0,pot-(player.ovr||70));
-  const age=player.age||28;
-  const agePosFactor=age<=20?1.0:age<=23?0.85:age<=26?0.60:age<=29?0.25:0;
-  const mult=1+(gap>=20?1.5:gap>=15?1.0:gap>=10?0.6:gap>=5?0.25:0)*agePosFactor;
-  return Math.round(raw*mult*10)/10;
+  const ovr=player.ovr||70, age=player.age||28, pot=player.pot||ovr;
+  const gap=Math.max(0,pot-ovr);
+  // (a) OVR tabanı: DB değeri yoksa OVR'den türet
+  const ovrBase=ovr>=90?80:ovr>=87?55:ovr>=85?40:ovr>=83?30:ovr>=80?20:ovr>=78?14:ovr>=75?9:ovr>=73?6:ovr>=70?4:ovr>=68?2.5:ovr>=65?1.5:ovr>=62?0.8:0.4;
+  const base=player.val>0?player.val:ovrBase;
+  // (b) potansiyel (genç oyuncuda güçlü) ve yaş düşüşü
+  const agePosFactor=age<=20?1.0:age<=23?0.85:age<=26?0.55:age<=29?0.2:0;
+  const potMult=1+(gap>=20?1.6:gap>=15?1.1:gap>=10?0.65:gap>=5?0.25:0)*agePosFactor;
+  const ageMult=age<=29?1:age===30?0.92:age===31?0.84:age===32?0.75:age===33?0.65:0.55;
+  // (c) kulüp gücü + lig prestiji
+  const cs=transferClubStr(player.club);
+  const clubMult=cs==null?1:Math.max(0.88,Math.min(1.12,1+(cs-75)*0.008));
+  const lgMult=1+transferLeaguePrestige(player.lg)*0.012;            // İngiliz ×1.14 … 1. Lig ×0.90
+  // (d) kalan sözleşme
+  const ct=Number(player.ct);
+  const ctMult=player.st==="expiring0"?0.45:player.st==="expiring"?0.65:Number.isFinite(ct)?(ct<=1?0.72:ct===2?0.9:1):1;
+  return Math.max(0.1,Math.round(base*potMult*ageMult*clubMult*lgMult*ctMult*10)/10);
 }
 
 // Oyuncunun gerçek maaş beklentisi — ham sal + potansiyel/yaş çarpanı
@@ -144,87 +177,95 @@ function calcEffectiveSal(player){
 // ── Paylaşılan kabul olasılığı hesabı — OfferPage ve transfer listesi aynı fonksiyonu kullanır ──
 function calcAcceptProb({player, repPts=30, league="1. Lig", offer=0, salOffer=0, ctOffer=2, round=1, mood=50}){
   const isFree = player.st==="free";
-  // Yüksek potansiyelli gençler için piyasa değerini yukarı ayarla
-  const rawVal = isFree ? (player.val||0) : (player.val||10);
-  const pot=player.pot||player.ovr||70;
+  const ovr=player.ovr||70;
+  const pot=player.pot||ovr;
   const age=player.age||28;
-  const gap=Math.max(0,pot-(player.ovr||70));
-  // Pot çarpanı: genç + yüksek gap → değer şişer (max ×2.5)
+  const gap=Math.max(0,pot-ovr);
   const agePosFactor=age<=20?1.0:age<=23?0.85:age<=26?0.60:age<=29?0.25:0;
-  const potValMult=1+(gap>=20?1.5:gap>=15?1.0:gap>=10?0.6:gap>=5?0.25:0)*agePosFactor;
-  const effectiveVal = isFree ? rawVal : Math.round(rawVal * potValMult * 10)/10;
-  const isLowTier = (league==="1. Lig");
-  // Rep bonusu: daha yavaş ölçeklenir, maksimum +10
-  const repBonus = Math.round(Math.min(10, (repPts-30)/7));
+  // Çok faktörlü piyasa değeri (OVR, yaş/potansiyel, kulüp/lig, sözleşme) — liste ve teklif ekranıyla aynı
+  const effectiveVal = calcEffectiveVal(player);
   const moodBonus = Math.round((mood-50)/12);
   const ctBonus = (ctOffer-1)*2;
-  // Lig penaltısı: TFF'de yüksek OVR oyuncular gelmek istemez
-  const repLeaguePenalty = isLowTier?(player.ovr>=85?-40:player.ovr>=80?-28:player.ovr>=75?-15:player.ovr>=70?-5:0):0;
-  // Düşük rep penaltısı: her OVR seviyesinde aktif, rep arttıkça azalır
-  const repFactor = Math.max(0, Math.min(1, (repPts-20)/60)); // 0..1 arası (rep 20→80)
-  const ovrPenalty = player.ovr>=85?-60:player.ovr>=80?-45:player.ovr>=75?-28:player.ovr>=70?-14:player.ovr>=65?-5:0;
-  const lowRepPenalty = Math.round(ovrPenalty * (1 - repFactor));
+  // ── Kulüp itibarı (0-100) + lig prestiji ↔ oyuncunun hedeflediği seviye ──
+  // pull: teklif yapan kulübün çekiciliği · need: oyuncunun ikna olması için gereken çekicilik
+  // Hedef seviye = OVR + potansiyel payı (genç wonderkid kendini tavanına göre konumlar)
+  //   (seviye 70 ≈ 22 · 75 ≈ 36 · 80 ≈ 50 · 85 ≈ 64 · 88 ≈ 73 · 91 ≈ 81)
+  const youthW = age<=19?1.0:age<=21?0.85:age<=23?0.65:age<=25?0.3:0;
+  const wonderkid = !isFree && age<=23 && gap>=10;
+  const level = ovr + gap*youthW;
+  const pull = repPts + transferLeaguePrestige(league);
+  const need = Math.max(0, Math.min(98, (level-62)*2.8)) + (wonderkid?8:0);   // wonderkid üst kulüp bekler
+  // Mevcut kulübü bizden daha çekiciyse transfer zorlaşır, daha zayıfsa kolaylaşır (−10 … +6)
+  const fromPull = isFree ? null : transferClubPull(player);
+  const clubAdj = fromPull==null ? 0 : Math.max(-10, Math.min(6, (pull-fromPull)*0.25));
+  // ── Teklif oranları (tavansız): piyasa değerinin / maaş beklentisinin ÜSTÜNE çıkmak şansı artırmaya devam eder ──
+  const effSal = calcEffectiveSal(player);
+  const salR = salOffer>0 ? salOffer/effSal : 0;                         // 1.0 = mevcut maaş beklentisi
+  const ratio = isFree ? 0 : offer/(effectiveVal||1);                    // 1.0 = piyasa değeri
+  // statusBase: bu oranın altındaki bonservis teklifleri sert ceza alır
+  const statusBase = player.st==="expiring"||player.st==="expiring0"?0.60:player.st==="listed"?0.72:0.92;
+  const feeOver = isFree ? 0 : Math.max(0, Math.min(1, (ratio-statusBase)/0.6));   // +%60'a kadar fazladan teklif
+  const salOver = Math.max(0, Math.min(1, (salR-1)/0.8));                         // +%80'e kadar fazladan maaş
+  const repGap = pull - need + clubAdj;
+  // Para ikna eder: fazladan teklif itibar açığını biraz kapatır (en çok +8; süperstarı küçük kulübe getirmez)
+  //   İtibar açığı büyükse (12+ puan) para etkisini yitirir: dünya yıldızı orta kulübe para için gelmez
+  const moneyK = repGap<-12 ? Math.max(0, 1+(repGap+12)/10) : 1;
+  const moneyShift = (feeOver+salOver)*4*moneyK;
+  // İstek çarpanı (lojistik): denk itibar ≈ 0.83, 10 puan altı ≈ 0.40, 20 altı ≈ 0.08, 35+ altı ≈ %0
+  //   Serbest oyuncu kulüp aradığı için daha esnek (denk ≈ 0.94, 10 altı ≈ 0.69, 20 altı ≈ 0.23)
+  //   Wonderkid seçici: denk itibarda bile isteksiz (≈ 0.6), ancak üst seviye kulübe sıcak bakar
+  const will = 1/(1+Math.exp(-(repGap+moneyShift+(isFree?14:wonderkid?2:8))/5));
+  const repBonus = repGap>0 ? Math.min(wonderkid?12:8, repGap*(wonderkid?0.6:0.4)) : 0;   // seviyesinin üstündeki kulübe gelmek ister
   // Yüksek potansiyel penaltısı: düşük OVR olsa dahi talep eden kulüp çok olur → transfer güçleşir
   // gap büyük + genç → ek direnç (serbest oyuncular hariç)
   const potResistance = isFree ? 0 : -Math.round((gap>=20?18:gap>=15?12:gap>=10?7:gap>=5?3:0)*agePosFactor);
+  // Parçalı doğrusal eğri (kademesiz → slider her adımda yüzdeyi değiştirir)
+  const curve=(x,pts)=>{ if(x<=pts[0][0]) return pts[0][1];
+    for(let i=1;i<pts.length;i++){ if(x<=pts[i][0]){ const [x0,y0]=pts[i-1],[x1,y1]=pts[i]; return y0+(y1-y0)*(x-x0)/(x1-x0); } }
+    return pts[pts.length-1][1]; };
   if(isFree){
-    // Serbest oyuncu: bonservis yok ama maaş beklentisi kritik
-    const effSal = calcEffectiveSal(player);
-    const salRatioFree = salOffer > 0 ? Math.min(1.0, salOffer / (effSal * 1.05)) : 0;
-    // Maaş skoru: ch'nin etkisini maaş oranıyla bastır
-    // Düşük maaş → ch değeri ağırlığı azalır, sert ceza devreye girer
-    const chWeight = salRatioFree >= 0.90 ? 1.0   // tam maaş: ch tam etkili
-      : salRatioFree >= 0.75 ? 0.65                // %75 maaş: ch %65 etkili
-      : salRatioFree >= 0.55 ? 0.35                // %55 maaş: ch %35 etkili
-      : salRatioFree >= 0.35 ? 0.15                // %35 maaş: ch %15 etkili
-      : 0.05;                                       // çok düşük: ch neredeyse etkisiz
-    const salPenalty = salRatioFree >= 0.90 ? 12
-      : salRatioFree >= 0.75 ? 0
-      : salRatioFree >= 0.55 ? -18
-      : salRatioFree >= 0.35 ? -35
-      : -55; // maaş çok düşük → neredeyse imkansız
-    const base = player.ch * chWeight + repBonus + repLeaguePenalty + lowRepPenalty + moodBonus + ctBonus + salPenalty;
-    return Math.max(2, Math.min(90, Math.round(base)));
+    // Serbest oyuncu: bonservis engeli yok → maaş teklifi yeterliyse şans yüksek; maaş arttıkça %95+'a çıkar
+    const salScore = curve(salR/1.05,[[0.3,5],[0.55,40],[0.75,65],[0.9,78],[1.2,88],[1.6,96]]);
+    const base = (salScore + (player.ch||40)*0.08 + ctBonus + moodBonus + Math.min(4,(round-1)*1.5) + repBonus) * will;
+    return Math.max(1, Math.min(97, Math.round(base)));
   }
-  const ratio = offer/(effectiveVal||1);
-  // Maaş oranı: oyuncunun mevcut maaşından %10 zam beklentisine göre normalize
-  // Maaş beklentisi: calcEffectiveSal ile potansiyel dahil gerçek beklenti
-  const salExpect = calcEffectiveSal(player) * 1.10;
-  const salRatio = Math.min(1.0, salOffer / salExpect);
-  // statusBase: bu oranın altındaki teklifler sert ceza alır
-  const statusBase = player.st==="expiring"||player.st==="expiring0"?0.60:player.st==="listed"?0.72:0.92;
   // Bonservis çarpanı: üstel ölçek, düşük teklif maaş/round bonusuyla kurtarılamaz
   const feeScore = Math.min(1.0, Math.pow(ratio/statusBase, 1.8));
-  // Maaş ve diğer bonuslar fee ile çarpılır
-  const salBonus    = Math.min(1, salRatio) * feeScore * 12;
-  const chBonus     = player.ch * 0.08 * feeScore;
+  const salCore  = curve(salR,[[0.3,0],[0.7,0.5],[1.0,1]]);
+  // Maaş, fazladan teklif ve diğer bonuslar bonservis kalitesiyle çarpılır
+  const salBonus    = salCore * feeScore * 12;
+  const overBonus   = feeScore * (feeOver*16 + salOver*14);
+  const chBonus     = (player.ch||40) * 0.06 * feeScore;
   const roundBonus  = Math.min(6,(round-1)*1.5) * feeScore;
-  // Ana formül
-  const base = feeScore * 62
+  // Ana formül: teklif kalitesi × itibar isteği (45 itibarlı kulüp 88+ OVR yıldıza ≈ %1-5)
+  const base = (feeScore * 50
              + salBonus
+             + overBonus
              + chBonus
              + roundBonus
              + ctBonus
-             + repBonus + repLeaguePenalty + lowRepPenalty + moodBonus
-             + potResistance;
-  const raw = Math.round(base);
-  return Math.max(3, Math.min(93, raw));
+             + repBonus + moodBonus
+             + potResistance) * will;
+  return Math.max(1, Math.min(97, Math.round(base)));
+}
+// Lig prestiji (kulüp çekiciliğine eklenir / oyuncunun mevcut liginden inme isteksizliği)
+function transferLeaguePrestige(lg){
+  return ({"İngiliz Ligi":12,"İspanyol Ligi":10,"Alman Ligi":9,"İtalyan Ligi":8,"Fransız Ligi":6,
+    "Elit Lig":3,"Hollanda Ligi":3,"Portekiz Ligi":2,"İngiliz 2. Ligi":-3,"1. Lig":-8,"Serbest":0})[lg] ?? -4;
 }
 
 // ── Müzakere ekranının açılış teklifi (bonservis %85, maaş %85, 2 yıl) ──
 // Transfer listesindeki ŞNS ve müzakere ekranının ilk "Kabul Olasılığı" bu teklifle hesaplanır.
+// Bonservis slider adımı (M€): düşük değerli oyuncuda ondalık adım → slider gerçekten hareket eder
+function transferFeeStep(val){ return val<5?0.1:val<20?0.5:1; }
+function transferSnapFee(v,st){ return Math.round(Math.round(v/st)*st*10)/10; }
 function calcOpeningTerms(player){
   const isFree=player.st==="free";
-  const rawVal=isFree?calcFreePlayerVal(player):(player.val||10);
-  const pot=player.pot||player.ovr||70;
-  const gap=Math.max(0,pot-(player.ovr||70));
-  const age=player.age||28;
-  const agePosFactor=age<=20?1.0:age<=23?0.85:age<=26?0.60:age<=29?0.25:0;
-  const potValMult=isFree?1:(1+(gap>=20?1.5:gap>=15?1.0:gap>=10?0.6:gap>=5?0.25:0)*agePosFactor);
-  const effectiveVal=Math.round(rawVal*potValMult*10)/10;
+  const effectiveVal=calcEffectiveVal(player);   // çok faktörlü piyasa değeri (kabul hesabıyla aynı)
+  const st=transferFeeStep(effectiveVal);
   return {
     effectiveVal,
-    offer:isFree?0:Math.round((effectiveVal||10)*0.85),
+    offer:isFree?0:Math.max(st,transferSnapFee((effectiveVal||10)*0.85,st)),
     salOffer:player.sal>0?Math.round(calcEffectiveSal(player)*0.85):30,
     ctOffer:2,
   };
@@ -363,6 +404,16 @@ function OfferPage({player,onBack,onSuccess,onOfferSent=()=>{},onOfferFailed=()=
   },[]);
 
   // ── Olasılık hesabı — paylaşılan fonksiyonu kullan ──
+  // ── Slider aralıkları + canlı girdi (onInput + onChange: sürükleme sırasında state anında güncellenir) ──
+  const feeStep=transferFeeStep(effectiveVal);
+  const feeMin=Math.max(feeStep,transferSnapFee(effectiveVal*0.4,feeStep));
+  const feeMax=Math.max(feeMin+feeStep,transferSnapFee(effectiveVal*1.6,feeStep));
+  const baseSal=calcEffectiveSal(player);
+  const salMin=Math.max(10,Math.round((player.sal||50)*0.3));
+  const salMax=Math.max(salMin+10,Math.round(baseSal*2.5));
+  const salStep=salMax<=200?5:salMax<=500?10:salMax<=2000?25:50;
+  const onFeeInput=(e)=>{ const v=Number(e.currentTarget.value); if(Number.isFinite(v)) setOffer(Math.max(transferSnapFee(v,feeStep),minOffer)); };
+  const onSalInput=(e)=>{ const v=Number(e.currentTarget.value); if(Number.isFinite(v)) setSalOffer(Math.max(Math.round(v),minSal)); };
   const prob=()=>calcAcceptProb({player,repPts,league,offer,salOffer,ctOffer,round,mood});
   const p=prob();
   const pColor=p>=70?C.grn2:p>=45?C.gd:C.red2;
@@ -711,8 +762,8 @@ function OfferPage({player,onBack,onSuccess,onOfferSent=()=>{},onOfferFailed=()=
                     <span style={{fontSize:".48rem",color:C.dmr}}>Piyasa: <b style={{color:C.gd}}>{effectiveVal}M€</b></span>
                   </div>
                   <div style={{display:"flex",gap:6,alignItems:"center",marginBottom:3}}>
-                    <input type="range" min={Math.max(Math.round(effectiveVal*0.4),minOffer)} max={Math.round(effectiveVal*1.6)}
-                      value={offer} onChange={e=>setOffer(Math.max(Number(e.target.value),minOffer))}
+                    <input type="range" min={Math.max(feeMin,minOffer)} max={feeMax} step={feeStep}
+                      value={offer} onInput={onFeeInput} onChange={onFeeInput}
                       onTouchStart={e=>e.stopPropagation()}
                       onTouchMove={e=>e.stopPropagation()}
                       style={{flex:1,accentColor:C.ac2,touchAction:"none",cursor:"pointer"}}/>
@@ -720,14 +771,14 @@ function OfferPage({player,onBack,onSuccess,onOfferSent=()=>{},onOfferFailed=()=
                   </div>
                   <div style={{height:3,background:"rgba(100,140,220,.1)",borderRadius:2,overflow:"hidden",marginBottom:2}}>
                     <div style={{height:"100%",
-                      width:`${Math.min(100,((offer-effectiveVal*0.4)/(effectiveVal*1.2))*100)}%`,
+                      width:`${Math.max(0,Math.min(100,((offer-feeMin)/Math.max(0.1,feeMax-feeMin))*100))}%`,
                       background:offer>=effectiveVal?C.grn2:offer>=effectiveVal*0.8?C.gd:C.red2,
                       borderRadius:2,transition:"width .2s"}}/>
                   </div>
                   <div style={{display:"flex",justifyContent:"space-between",fontSize:".4rem",color:"#3a5070"}}>
-                    <span>{Math.round(effectiveVal*0.4)}M</span>
+                    <span>{feeMin}M</span>
                     <span style={{color:q.color}}>{q.icon} {q.label}</span>
-                    <span>{Math.round(effectiveVal*1.6)}M</span>
+                    <span>{feeMax}M</span>
                   </div>
                 </div>
               )}
@@ -751,14 +802,9 @@ function OfferPage({player,onBack,onSuccess,onOfferSent=()=>{},onOfferFailed=()=
                 </div>
                 <div style={{display:"flex",gap:6,alignItems:"center",marginBottom:3}}>
                 {(()=>{
-                  // Slider aralığı: calcEffectiveSal ile tutarlı
-                  const baseSal=calcEffectiveSal(player);
-                  const salMin=Math.max(10,Math.round((player.sal||50)*0.3));
-                  const salMax=Math.round(baseSal*2.5);
-                  const salStep=salMax<=200?5:salMax<=500?10:salMax<=2000?25:50;
                   return(<>
                   <input type="range" min={Math.max(salMin,minSal)} max={salMax}
-                    step={salStep} value={salOffer} onChange={e=>setSalOffer(Math.max(Number(e.target.value),minSal))}
+                    step={salStep} value={salOffer} onInput={onSalInput} onChange={onSalInput}
                     onTouchStart={e=>e.stopPropagation()}
                     onTouchMove={e=>e.stopPropagation()}
                     style={{flex:1,accentColor:C.ac2,touchAction:"none",cursor:"pointer"}}/>
@@ -768,16 +814,16 @@ function OfferPage({player,onBack,onSuccess,onOfferSent=()=>{},onOfferFailed=()=
                 </div>
                 <div style={{height:3,background:"rgba(100,140,220,.1)",borderRadius:2,overflow:"hidden",marginBottom:2}}>
                   <div style={{height:"100%",
-                    width:`${Math.min(100,((salOffer-Math.max(10,Math.round((player.sal||50)*0.3)))/(Math.round((player.sal||50)*2.2)))*100)}%`,
-                    background:salOffer>=(player.sal||50)?C.grn2:salOffer>=(player.sal||50)*0.85?C.gd:C.red2,
+                    width:`${Math.max(0,Math.min(100,((salOffer-salMin)/Math.max(1,salMax-salMin))*100))}%`,
+                    background:salOffer>=baseSal?C.grn2:salOffer>=baseSal*0.85?C.gd:C.red2,
                     borderRadius:2,transition:"width .2s"}}/>
                 </div>
                 <div style={{display:"flex",justifyContent:"space-between",fontSize:".4rem",color:"#3a5070"}}>
-                  <span>{Math.max(10,Math.round((player.sal||50)*0.3))}K</span>
-                  <span style={{color:salOffer>=(player.sal||50)?C.grn2:C.gd}}>
-                    {salOffer>=(player.sal||50)?"✅ Yeterli":"⚠️ Düşük"}
+                  <span>{fmtSal(salMin)}</span>
+                  <span style={{color:salOffer>=baseSal?C.grn2:C.gd}}>
+                    {salOffer>=baseSal?"✅ Yeterli":"⚠️ Düşük"}
                   </span>
-                  <span>{Math.round((player.sal||50)*2.5)}K</span>
+                  <span>{fmtSal(salMax)}</span>
                 </div>
               </div>
 
@@ -967,15 +1013,28 @@ function OfferPage({player,onBack,onSuccess,onOfferSent=()=>{},onOfferFailed=()=
   );
 }
 
-function PageTransfer({db,onAction,onAddToSquad,addNews,rep,updateRep,league,finans,onMakeOffer,transferWindowOpen=true,currentMonth="",recentlyTransferred=new Set(),weeklyOfferedPlayers={},currentWeek=1,pendingSquad=[],squadFull=false,squadCount=0,transferPace="normal",onPaceChange=()=>{},scenarioConstraint=null}){
+function PageTransfer({db,onAction,onAddToSquad,addNews,rep,updateRep,league,finans,onMakeOffer,transferWindowOpen=true,currentMonth="",recentlyTransferred=new Set(),weeklyOfferedPlayers={},currentWeek=1,pendingSquad=[],squadFull=false,squadCount=0,transferPace="normal",onPaceChange=()=>{},scenarioConstraint=null,myClubNames=[],mySquad=[]}){
+  // ── Kendi kulübümüzün oyuncuları satın alma listesinde görünmez (yalnız Kadro sayfasından yönetilir) ──
+  //   Kulüp adı: yönetilen kulüp adı + lig tablosundaki kendi takım adımız + kadronun ≥8 oyuncusunun
+  //   paylaştığı kulüp (seçilen gerçek takımın DB'deki orijinal adı; yeniden adlandırılsa bile yakalanır)
+  const myClubSet=(()=>{
+    const s=new Set((myClubNames||[]).filter(Boolean));
+    const cnt={}; (mySquad||[]).forEach(p=>{ if(p&&p.club) cnt[p.club]=(cnt[p.club]||0)+1; });
+    Object.keys(cnt).forEach(c=>{ if(cnt[c]>=8&&c!=="Serbest") s.add(c); });
+    return s;
+  })();
+  // Kadrodaki oyuncu: id + isim birlikte (altyapı id'leri DB id'leriyle çakışabilir; yalnız id yetmez)
+  const mySquadKeySet=new Set((mySquad||[]).filter(p=>p&&p.id!=null).map(p=>p.id+"|"+p.n));
+  const isOwnPlayer=(p)=>myClubSet.has(p.club)||mySquadKeySet.has(p.id+"|"+p.n);
   const [q,setQ]=useState("");
   const [fPos,setFPos]=useState("");
   const [sort,setSort]=useState("ovr");
   const [sel,setSel]=useState(null);
   const [showOnlyFree,setShowOnlyFree]=useState(false);
 
-  const freeCount=db.filter(p=>p.st==="free").length;
+  const freeCount=db.filter(p=>p.st==="free"&&!isOwnPlayer(p)).length;
   const filtered=db.filter(p=>{
+    if(isOwnPlayer(p)) return false;   // kendi oyuncularımıza teklif yapılamaz
     if(showOnlyFree&&p.st!=="free"&&p.club!=="Serbest") return false;
     if(fPos&&p.pos!==fPos) return false;
     if(q){const lq=q.toLowerCase();if(!p.n.toLowerCase().includes(lq)&&!p.club.toLowerCase().includes(lq))return false;}
@@ -1011,7 +1070,8 @@ function PageTransfer({db,onAction,onAddToSquad,addNews,rep,updateRep,league,fin
             {transferWindowOpen?"Transfer Penceresi Açık":"Transfer Penceresi Kapalı"}
           </div>
           {transferWindowOpen&&<div style={{fontSize:".42rem",color:"rgba(48,224,112,.55)",marginTop:1}}>{currentMonth} • Teklif yapılabilir</div>}
-          {!transferWindowOpen&&<div style={{fontSize:".42rem",color:"rgba(232,151,90,.7)",marginTop:1}}>Serbest oyuncular hariç teklif verilemez</div>}
+          {!transferWindowOpen&&<div style={{fontSize:".44rem",fontWeight:600,marginTop:1,
+            color:isLightTheme()?"#7c2d12":"#ffb98a"}}>Serbest oyuncular hariç teklif verilemez</div>}
         </div>
         {pendingSquad.length>0&&<div style={{
           fontSize:".46rem",background:"rgba(232,184,58,.18)",color:C.gd,
