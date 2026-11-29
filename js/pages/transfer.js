@@ -190,11 +190,15 @@ function calcAcceptProb({player, repPts=30, league="1. Lig", offer=0, salOffer=0
   // pull: teklif yapan kulübün çekiciliği · need: oyuncunun ikna olması için gereken çekicilik
   // Hedef seviye = OVR + potansiyel payı (genç wonderkid kendini tavanına göre konumlar)
   //   (seviye 70 ≈ 22 · 75 ≈ 36 · 80 ≈ 50 · 85 ≈ 64 · 88 ≈ 73 · 91 ≈ 81)
+  // Ağırlık mevcut OVR'de: POT farkı seviyeye yalnızca %30 katkı verir (hafif prestij payı)
   const youthW = age<=19?1.0:age<=21?0.85:age<=23?0.65:age<=25?0.3:0;
   const wonderkid = !isFree && age<=23 && gap>=10;
-  const level = ovr + gap*youthW;
+  const freeWk = isFree && age<=21 && gap>=12;                                  // serbest wonderkid
+  const level = ovr + gap*youthW*(wonderkid?0.6:0.3);                          // sözleşmeli wonderkid'de kulübü pazarlık gücü verir
   const pull = repPts + transferLeaguePrestige(league);
-  const need = Math.max(0, Math.min(98, (level-62)*2.8)) + (wonderkid?8:0);   // wonderkid üst kulüp bekler
+  // POT prestij eşiği: 84 üstü her POT puanı +2.2 (88 ≈ +9 · 92 ≈ +18) — yalnızca gençlerde
+  const potNeed = Math.max(0,pot-84)*1.6*youthW;
+  const need = Math.max(0, Math.min(98, (level-62)*2.8)) + potNeed + (wonderkid?8:0);   // sözleşmeli wonderkid üst kulüp bekler
   // Mevcut kulübü bizden daha çekiciyse transfer zorlaşır, daha zayıfsa kolaylaşır (−10 … +6)
   const fromPull = isFree ? null : transferClubPull(player);
   const clubAdj = fromPull==null ? 0 : Math.max(-10, Math.min(6, (pull-fromPull)*0.25));
@@ -214,7 +218,10 @@ function calcAcceptProb({player, repPts=30, league="1. Lig", offer=0, salOffer=0
   // İstek çarpanı (lojistik): denk itibar ≈ 0.83, 10 puan altı ≈ 0.40, 20 altı ≈ 0.08, 35+ altı ≈ %0
   //   Serbest oyuncu kulüp aradığı için daha esnek (denk ≈ 0.94, 10 altı ≈ 0.69, 20 altı ≈ 0.23)
   //   Wonderkid seçici: denk itibarda bile isteksiz (≈ 0.6), ancak üst seviye kulübe sıcak bakar
-  const will = 1/(1+Math.exp(-(repGap+moneyShift+(isFree?14:wonderkid?2:8))/5));
+  //   Serbest wonderkid: itibar eşiği daha belirgin (çok düşük itibarlı kulüpte zor), denk/üst kulüpte istekli
+  const will = freeWk
+    ? 0.12+0.88/(1+Math.exp(-(repGap+moneyShift+8)/7))
+    : 1/(1+Math.exp(-(repGap+moneyShift+(isFree?14:wonderkid?2:8))/5));
   const repBonus = repGap>0 ? Math.min(wonderkid?12:8, repGap*(wonderkid?0.6:0.4)) : 0;   // seviyesinin üstündeki kulübe gelmek ister
   // Yüksek potansiyel penaltısı: düşük OVR olsa dahi talep eden kulüp çok olur → transfer güçleşir
   // gap büyük + genç → ek direnç (serbest oyuncular hariç)
@@ -226,6 +233,15 @@ function calcAcceptProb({player, repPts=30, league="1. Lig", offer=0, salOffer=0
   if(isFree){
     // Serbest oyuncu: bonservis engeli yok → maaş teklifi yeterliyse şans yüksek; maaş arttıkça %95+'a çıkar
     const salScore = curve(salR/1.05,[[0.3,5],[0.55,40],[0.75,65],[0.9,78],[1.2,88],[1.6,96]]);
+    if(freeWk){
+      // Serbest wonderkid: açılış ≈ %45-65 (45-60 itibar); maaş + sözleşme yılı artırıldıkça %70-90
+      const wkBase = salScore*0.62 + salOver*14 + ctBonus*1.2 + (player.ch||40)*0.08
+                   + moodBonus + Math.min(4,(round-1)*1.5) + repBonus;
+      let wkP = wkBase*will;
+      // Çok düşük itibar (≤30) + 88+ POT: ikna etmek zor kalır (≈ %15-30)
+      if(repPts<=30 && pot>=88) wkP = Math.min(30, Math.max(wkP, wkBase*0.25));
+      return Math.max(1, Math.min(97, Math.round(wkP)));
+    }
     const base = (salScore + (player.ch||40)*0.08 + ctBonus + moodBonus + Math.min(4,(round-1)*1.5) + repBonus) * will;
     return Math.max(1, Math.min(97, Math.round(base)));
   }
@@ -1027,33 +1043,54 @@ function OfferPage({player,onBack,onSuccess,onOfferSent=()=>{},onOfferFailed=()=
   );
 }
 
+// Transfer listesi: sayfa boyutu ve memo'lu kart (yalnız pl / isOpen / epoch değişince yeniden çizilir)
+const TRANSFER_PAGE=40;
+const TransferRowMemo=React.memo(function TransferRowMemo({render,pl,isOpen}){ return render(pl,isOpen); },
+  (a,b)=>a.pl===b.pl&&a.isOpen===b.isOpen&&a.epoch===b.epoch);
 function PageTransfer({db,onAction,onAddToSquad,addNews,rep,updateRep,league,finans,onMakeOffer,transferWindowOpen=true,currentMonth="",recentlyTransferred=new Set(),weeklyOfferedPlayers={},currentWeek=1,pendingSquad=[],squadFull=false,squadCount=0,transferPace="normal",onPaceChange=()=>{},scenarioConstraint=null,myClubNames=[],mySquad=[]}){
   // ── Kendi kulübümüzün oyuncuları satın alma listesinde görünmez (yalnız Kadro sayfasından yönetilir) ──
   //   Kulüp adı: yönetilen kulüp adı + lig tablosundaki kendi takım adımız + kadronun ≥8 oyuncusunun
   //   paylaştığı kulüp (seçilen gerçek takımın DB'deki orijinal adı; yeniden adlandırılsa bile yakalanır)
-  const myClubSet=(()=>{
+  const myClubSet=React.useMemo(()=>{
     const s=new Set((myClubNames||[]).filter(Boolean));
     const cnt={}; (mySquad||[]).forEach(p=>{ if(p&&p.club) cnt[p.club]=(cnt[p.club]||0)+1; });
     Object.keys(cnt).forEach(c=>{ if(cnt[c]>=8&&c!=="Serbest") s.add(c); });
     return s;
-  })();
+  },[myClubNames,mySquad]);
   // Kadrodaki oyuncu: id + isim birlikte (altyapı id'leri DB id'leriyle çakışabilir; yalnız id yetmez)
-  const mySquadKeySet=new Set((mySquad||[]).filter(p=>p&&p.id!=null).map(p=>p.id+"|"+p.n));
+  const mySquadKeySet=React.useMemo(()=>new Set((mySquad||[]).filter(p=>p&&p.id!=null).map(p=>p.id+"|"+p.n)),[mySquad]);
   const isOwnPlayer=(p)=>myClubSet.has(p.club)||mySquadKeySet.has(p.id+"|"+p.n);
+  // Arama: input anında güncellenir, filtre 180ms debounce ile (her tuşta 5400 oyuncu yeniden süzülmez)
+  const [qInput,setQInput]=useState("");
   const [q,setQ]=useState("");
+  useEffect(()=>{ const t=setTimeout(()=>setQ(qInput),180); return ()=>clearTimeout(t); },[qInput]);
   const [fPos,setFPos]=useState("");
   const [sort,setSort]=useState("ovr");
   const [sel,setSel]=useState(null);
   const [showOnlyFree,setShowOnlyFree]=useState(false);
 
-  const freeCount=db.filter(p=>p.st==="free"&&!isOwnPlayer(p)).length;
-  const filtered=db.filter(p=>{
+  const freeCount=React.useMemo(()=>db.filter(p=>p.st==="free"&&!isOwnPlayer(p)).length,[db,myClubSet,mySquadKeySet]);
+  // Filtre + sıralama yalnız girdiler değişince (kart açma/kapama ve "daha fazla" yeniden süzmez)
+  const filtered=React.useMemo(()=>db.filter(p=>{
     if(isOwnPlayer(p)) return false;   // kendi oyuncularımıza teklif yapılamaz
     if(showOnlyFree&&p.st!=="free"&&p.club!=="Serbest") return false;
     if(fPos&&p.pos!==fPos) return false;
     if(q){const lq=q.toLowerCase();if(!p.n.toLowerCase().includes(lq)&&!p.club.toLowerCase().includes(lq))return false;}
     return true;
-  }).sort((a,b)=>sort==="age"?a[sort]-b[sort]:b[sort]-a[sort]);
+  }).sort((a,b)=>sort==="age"?a[sort]-b[sort]:b[sort]-a[sort]),[db,myClubSet,mySquadKeySet,showOnlyFree,fPos,q,sort]);
+  // Parçalı DOM render: ilk 40 kart, "Daha Fazla Göster" / liste sonuna yaklaşınca +40
+  const [limit,setLimit]=useState(TRANSFER_PAGE);
+  const listRef=useRef(null);
+  useEffect(()=>{ setLimit(TRANSFER_PAGE); if(listRef.current) listRef.current.scrollTop=0; },[q,fPos,sort,showOnlyFree]);
+  const visible=filtered.slice(0,limit);
+  const onListScroll=(e)=>{
+    const el=e.currentTarget;
+    if(limit<filtered.length&&el.scrollTop+el.clientHeight>=el.scrollHeight-240) setLimit(l=>Math.min(filtered.length,l+TRANSFER_PAGE));
+  };
+  // Satır yenileme anahtarı: prop'lar değişince tüm görünür kartlar yenilenir; yalnız sel değişince yenilenmez
+  const rowEpoch=React.useMemo(()=>({}),[db,rep,league,finans,onMakeOffer,onAddToSquad,onAction,addNews,updateRep,
+    transferWindowOpen,currentMonth,recentlyTransferred,weeklyOfferedPlayers,currentWeek,pendingSquad,squadFull,squadCount,
+    transferPace,onPaceChange,scenarioConstraint,myClubNames,mySquad]);
 
   const stC={contracted:"red",expiring:"gold",listed:"blue",free:"green"};
   const stL={contracted:"Sözl.",expiring:"Bitiyor",listed:"Listede",free:"Serbest"};
@@ -1063,257 +1100,8 @@ function PageTransfer({db,onAction,onAddToSquad,addNews,rep,updateRep,league,fin
   const repPts=rep?rep.pts:30;
   const repCol=repPts>=70?C.grn2:repPts>=40?"#e67e22":C.red2;
   const repLbl=repPts>=80?"Efsanevi":repPts>=60?"Tanınmış":repPts>=40?"Orta":repPts>=20?"Düşük":"Bilinmez";
-  return(
-    <div style={{flex:1,display:"flex",flexDirection:"column",minHeight:0}}>
-      {/* ── Transfer Penceresi Durumu ── */}
-      <div style={{flexShrink:0,padding:"8px 14px",
-        background:transferWindowOpen
-          ?"linear-gradient(90deg,rgba(26,184,92,.2) 0%,rgba(26,184,92,.04) 100%)"
-          :"linear-gradient(90deg,rgba(231,76,60,.2) 0%,rgba(231,76,60,.04) 100%)",
-        borderBottom:`1px solid ${transferWindowOpen?"rgba(48,224,112,.25)":"rgba(255,80,80,.25)"}`,
-        display:"flex",alignItems:"center",gap:10,position:"relative",overflow:"hidden"}}>
-        <div style={{position:"absolute",left:0,top:0,bottom:0,width:3,
-          background:transferWindowOpen?"#30e070":"#ff5050",
-          boxShadow:transferWindowOpen?"0 0 14px #30e070cc":"0 0 14px #ff5050cc"}}/>
-        <div style={{width:8,height:8,borderRadius:"50%",flexShrink:0,marginLeft:8,
-          background:transferWindowOpen?"#30e070":"#ff5050",
-          boxShadow:transferWindowOpen?"0 0 10px #30e070bb":"0 0 10px #ff5050bb"}}/>
-        <div style={{flex:1}}>
-          <div style={{fontSize:".54rem",fontWeight:900,letterSpacing:.8,textTransform:"uppercase",
-            color:transferWindowOpen?C.grn2:C.red2,lineHeight:1.2}}>
-            {transferWindowOpen?"Transfer Penceresi Açık":"Transfer Penceresi Kapalı"}
-          </div>
-          {transferWindowOpen&&<div style={{fontSize:".42rem",color:"rgba(48,224,112,.55)",marginTop:1}}>{currentMonth} • Teklif yapılabilir</div>}
-          {!transferWindowOpen&&<div style={{fontSize:".44rem",fontWeight:600,marginTop:1,
-            color:isLightTheme()?"#7c2d12":"#ffb98a"}}>Serbest oyuncular hariç teklif verilemez</div>}
-        </div>
-        {pendingSquad.length>0&&<div style={{
-          fontSize:".46rem",background:"rgba(232,184,58,.18)",color:C.gd,
-          padding:"3px 10px",borderRadius:12,border:"1px solid rgba(232,184,58,.35)",fontWeight:700,
-          boxShadow:"0 0 8px rgba(232,184,58,.15)"}}>
-          ⏳ {pendingSquad.length} bekliyor
-        </div>}
-      </div>
-      {/* ── Transfer Hareketliliği Seçici ── */}
-      <div style={{flexShrink:0,padding:"6px 14px",
-        background:C.nav,
-        borderBottom:"1px solid rgba(77,166,255,0.08)",
-        display:"flex",alignItems:"center",gap:8}}>
-        <span style={{fontSize:".44rem",color:C.dim,whiteSpace:"nowrap",letterSpacing:.5,textTransform:"uppercase",fontWeight:600}}>Hareketlilik</span>
-        <div style={{display:"flex",gap:4,background:C.inset,borderRadius:8,padding:"2px",border:"1px solid rgba(77,166,255,0.08)"}}>
-        {[
-          {key:"slow",  label:"Yavaş",     icon:"🐢"},
-          {key:"normal",label:"Normal",    icon:"⚽"},
-          {key:"fast",  label:"Hızlı",     icon:"🔥"},
-        ].map(({key,label,icon})=>{
-          const active=transferPace===key;
-          const col=key==="slow"?"#5dade2":key==="normal"?"#30e070":"#ff6060";
-          return(
-            <button key={key} onClick={()=>onPaceChange(key)}
-              style={{
-                padding:"4px 11px",borderRadius:6,cursor:"pointer",
-                fontFamily:"inherit",fontSize:".46rem",fontWeight:active?800:500,
-                letterSpacing:active?.4:0,
-                background:active?`linear-gradient(135deg,${col}33,${col}18)`:"transparent",
-                border:active?`1px solid ${col}55`:"1px solid transparent",
-                color:active?col:C.dim,
-                display:"flex",alignItems:"center",gap:4,
-                transition:"all .18s",
-                boxShadow:active?`0 0 10px ${col}22`:"none"
-              }}>
-              <span style={{fontSize:".58rem"}}>{icon}</span>
-              <span>{label}</span>
-            </button>
-          );
-        })}
-        </div>
-        <span style={{marginLeft:"auto",fontSize:".43rem",color:C.dmr,fontStyle:"italic"}}>
-          {transferPace==="slow"?"Az teklif gelir":transferPace==="fast"?"Pazar çok hareketli":"Dengeli pazar"}
-        </span>
-      </div>
-      {/* ── Kadro Dolu Uyarısı ── */}
-      {squadFull&&(
-        <div style={{flexShrink:0,padding:"9px 14px",
-          background:"linear-gradient(90deg,rgba(231,76,60,.2) 0%,rgba(231,76,60,.06) 100%)",
-          borderBottom:"1px solid rgba(255,80,80,.25)",
-          display:"flex",alignItems:"center",gap:10,position:"relative",overflow:"hidden"}}>
-          <div style={{position:"absolute",left:0,top:0,bottom:0,width:3,
-            background:"#ff5050",boxShadow:"0 0 12px #ff5050cc"}}/>
-          <span style={{fontSize:".9rem",marginLeft:4}}>⛔</span>
-          <div style={{flex:1}}>
-            <div style={{fontSize:".54rem",fontWeight:900,color:C.red2,letterSpacing:.7,textTransform:"uppercase"}}>Kadro Dolu — {squadCount}/32</div>
-            <div style={{fontSize:".43rem",color:"rgba(232,151,90,.75)",marginTop:2}}>Önce bir oyuncu sat veya kadrodan çıkar</div>
-          </div>
-          <div style={{fontSize:".62rem",fontWeight:900,
-            background:"rgba(255,80,80,.15)",border:"1px solid rgba(255,80,80,.3)",
-            borderRadius:7,padding:"5px 10px",color:C.red2,
-            boxShadow:"0 0 10px rgba(255,80,80,.15)"}}>{squadCount}/32</div>
-        </div>
-      )}
-      {/* ── Transfer Yasağı Uyarısı ── */}
-      {finans&&finans.transferBan&&finans.transferBan.active&&(
-        <div style={{flexShrink:0,padding:"9px 14px",
-          background:"linear-gradient(90deg,rgba(142,68,173,.2) 0%,rgba(142,68,173,.06) 100%)",
-          borderBottom:"1px solid rgba(155,89,182,.3)",
-          display:"flex",alignItems:"center",gap:10,position:"relative",overflow:"hidden"}}>
-          <div style={{position:"absolute",left:0,top:0,bottom:0,width:3,
-            background:"#9b59b6",boxShadow:"0 0 12px #9b59b6cc"}}/>
-          <span style={{fontSize:".9rem",marginLeft:4}}>🚫</span>
-          <div style={{flex:1}}>
-            <div style={{fontSize:".54rem",fontWeight:900,color:"#c39bd3",letterSpacing:.7,textTransform:"uppercase"}}>Transfer Yasağı Aktif</div>
-            <div style={{fontSize:".43rem",color:"rgba(165,105,189,.75)",marginTop:2}}>Bütçeyi artıya çevirerek yasağı kaldırabilirsin</div>
-          </div>
-          <div style={{fontSize:".5rem",background:"rgba(142,68,173,.2)",border:"1px solid rgba(155,89,182,.35)",
-            borderRadius:7,padding:"5px 9px",color:"#c39bd3",fontWeight:800,textAlign:"center",
-            boxShadow:"0 0 10px rgba(142,68,173,.2)"}}>🚫 YASAK</div>
-        </div>
-      )}
-      {/* ── Bütçe Uyarısı (1. sezon) ── */}
-      {finans&&finans.transferBan&&finans.transferBan.budgetWarning&&!finans.transferBan.active&&(
-        <div style={{flexShrink:0,padding:"9px 14px",
-          background:"linear-gradient(90deg,rgba(230,126,34,.18) 0%,rgba(230,126,34,.05) 100%)",
-          borderBottom:"1px solid rgba(230,126,34,.25)",
-          display:"flex",alignItems:"center",gap:10,position:"relative",overflow:"hidden"}}>
-          <div style={{position:"absolute",left:0,top:0,bottom:0,width:3,
-            background:"#e67e22",boxShadow:"0 0 12px #e67e22aa"}}/>
-          <span style={{fontSize:".9rem",marginLeft:4}}>⚠️</span>
-          <div style={{flex:1}}>
-            <div style={{fontSize:".54rem",fontWeight:900,color:"#e67e22",letterSpacing:.7,textTransform:"uppercase"}}>Bütçe Uyarısı</div>
-            <div style={{fontSize:".43rem",color:"rgba(232,151,90,.75)",marginTop:2}}>Gelecek sezon sonuna kadar kapatmazsan transfer yasağı alırsın</div>
-          </div>
-          <div style={{fontSize:".5rem",background:"rgba(230,126,34,.15)",border:"1px solid rgba(230,126,34,.3)",
-            borderRadius:7,padding:"5px 9px",color:"#e67e22",fontWeight:800,
-            boxShadow:"0 0 10px rgba(230,126,34,.15)"}}>⚠️ UYARI</div>
-        </div>
-      )}
-      {/* ── İtibar + Bütçe Üst Bar ── */}
-      {(rep||finans)&&<div style={{
-        flexShrink:0,padding:"8px 14px",
-        background:C.gradCard,
-        borderBottom:"1px solid rgba(77,166,255,0.1)",
-        display:"flex",gap:10,alignItems:"center"
-      }}>
-        {rep&&<div style={{display:"flex",alignItems:"center",gap:8,flex:1,minWidth:0}}>
-          <div style={{
-            padding:"3px 9px",borderRadius:20,fontSize:".43rem",fontWeight:800,letterSpacing:.6,
-            background:`linear-gradient(135deg,${repCol}25,${repCol}10)`,
-            color:repCol,border:`1px solid ${repCol}44`,
-            boxShadow:`0 0 10px ${repCol}18`,whiteSpace:"nowrap"
-          }}>⭐ {repLbl}</div>
-          <div style={{flex:1,height:5,background:C.surfaceHover,borderRadius:3,overflow:"hidden",position:"relative"}}>
-            <div style={{position:"absolute",left:0,top:0,bottom:0,
-              width:repPts+"%",
-              background:`linear-gradient(90deg,${repCol}aa,${repCol})`,
-              borderRadius:3,boxShadow:`0 0 8px ${repCol}55`,
-              transition:"width .4s ease"}}/>
-          </div>
-          <span style={{fontSize:".52rem",fontWeight:800,color:repCol,minWidth:24,textAlign:"right"}}>{repPts}</span>
-        </div>}
-        {rep&&finans&&<div style={{width:1,height:20,background:"rgba(77,166,255,0.12)"}}/>}
-        {finans&&<div style={{display:"flex",alignItems:"center",gap:6,flexShrink:0}}>
-          <div style={{textAlign:"right"}}>
-            {/* Kullanılabilir transfer bütçesi — Finans ve Kulüp Merkezi ile aynı değer/format */}
-            {(()=>{const b=finans.transferBudget??finans.budget;return(<>
-            <div style={{fontSize:".38rem",color:C.dim,letterSpacing:.8,textTransform:"uppercase",marginBottom:1}}>Transfer Bütçesi</div>
-            <div style={{fontSize:".72rem",fontWeight:900,
-              color:b>=5000?C.grn2:b>=1000?"#e67e22":C.red2,
-              lineHeight:1,textShadow:b>=5000?"0 0 12px #30e07044":b>=1000?"0 0 12px #e67e2244":"0 0 12px #ff505044"}}>
-              {fmtBudgetK(b)}
-            </div></>);})()}
-          </div>
-          {finans.spent>0&&<div style={{textAlign:"right"}}>
-            <div style={{fontSize:".38rem",color:C.dim,letterSpacing:.8,textTransform:"uppercase",marginBottom:1}}>Harcama</div>
-            <div style={{fontSize:".54rem",fontWeight:700,color:"rgba(255,80,80,.7)"}}>
-              -{fmtBudgetK(finans.spent)}
-            </div>
-          </div>}
-        </div>}
-      </div>}
-      {/* ── Sekme bar: Tümü / Serbest ── */}
-      <div style={{flexShrink:0,display:"flex",borderBottom:"1px solid rgba(77,166,255,0.08)",
-        background:C.nav,padding:"0 6px",gap:4}}>
-        {[
-          {free:false,label:"Tümü",icon:"📋",count:db.length,col:C.ac2,activeBg:"rgba(36,133,255,.12)"},
-          {free:true, label:"Serbest",icon:"🆓",count:freeCount,col:C.grn2,activeBg:"rgba(26,184,92,.12)"},
-        ].map(({free,label,icon,count,col,activeBg})=>{
-          const active=showOnlyFree===free;
-          return(
-            <div key={label}
-              style={{flex:1,padding:"9px 8px",textAlign:"center",cursor:"pointer",
-                position:"relative",transition:"all .18s",
-                background:active?activeBg:"transparent",
-                borderRadius:"0 0 0 0"}}
-              onClick={()=>{setShowOnlyFree(free);setSel(null);}}>
-              <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:5}}>
-                <span style={{fontSize:".58rem"}}>{icon}</span>
-                <span style={{fontSize:".54rem",fontWeight:active?800:500,
-                  color:active?col:C.dim,letterSpacing:active?.5:0,
-                  transition:"all .18s"}}>{label}</span>
-                <span style={{fontSize:".42rem",fontWeight:700,
-                  background:active?`${col}25`:C.surfaceHover,
-                  color:active?col:C.dmr,
-                  padding:"1px 6px",borderRadius:10,border:active?`1px solid ${col}40`:"1px solid transparent",
-                  transition:"all .18s"}}>{count}</span>
-              </div>
-              {active&&<div style={{position:"absolute",bottom:0,left:"15%",right:"15%",height:2,
-                background:`linear-gradient(90deg,transparent,${col},transparent)`,
-                boxShadow:`0 0 8px ${col}88`}}/>}
-            </div>
-          );
-        })}
-      </div>
-      {/* ── Filtre bar ── */}
-      <div style={{flexShrink:0,padding:"8px 10px",
-        background:C.nav,
-        borderBottom:"1px solid rgba(77,166,255,0.08)",
-        display:"flex",gap:6,alignItems:"center",flexWrap:"wrap"}}>
-        <div style={{flex:1,minWidth:90,position:"relative",display:"flex",alignItems:"center"}}>
-          <span style={{position:"absolute",left:8,fontSize:".58rem",pointerEvents:"none",zIndex:1,
-            color:q?C.ac2:C.dmr}}>🔍</span>
-          <input value={q} onChange={e=>setQ(e.target.value)} placeholder="Oyuncu veya kulüp ara..."
-            style={{
-              width:"100%",background:q?C.card2:C.card,
-              border:`1px solid ${q?"rgba(77,166,255,.4)":"rgba(77,166,255,.12)"}`,color:C.wh,
-              fontSize:".52rem",padding:"6px 8px 6px 26px",borderRadius:7,outline:"none",
-              fontFamily:"inherit",transition:"all .18s",
-              boxShadow:q?"0 0 12px rgba(77,166,255,.12)":"none"
-            }}/>
-          {q&&<span onClick={()=>setQ("")} style={{position:"absolute",right:8,fontSize:".55rem",
-            color:C.dim,cursor:"pointer",lineHeight:1}}>✕</span>}
-        </div>
-        <select value={fPos} onChange={e=>setFPos(e.target.value)}
-          style={{
-            background:fPos?C.card2:C.card,
-            border:`1px solid ${fPos?"rgba(77,166,255,.4)":"rgba(77,166,255,.12)"}`,
-            color:fPos?C.wh:C.dim,
-            fontSize:".5rem",padding:"6px 6px",borderRadius:7,fontFamily:"inherit",cursor:"pointer",
-            transition:"all .18s"
-          }}>
-          {["","GK","CB","LB","RB","CM","LM","RM","CAM","CDM","ST"].map(o=>(
-            <option key={o} value={o}>{o||"Mevki"}</option>
-          ))}
-        </select>
-        <select value={sort} onChange={e=>setSort(e.target.value)}
-          style={{
-            background:C.card,border:"1px solid rgba(77,166,255,.12)",
-            color:C.dim,
-            fontSize:".5rem",padding:"6px 6px",borderRadius:7,fontFamily:"inherit",cursor:"pointer"
-          }}>
-          {[["ovr","OVR↓"],["pot","POT↓"],["val","Değer"],["ch","Şans"],["age","Yaş"]].map(([v,l])=>(
-            <option key={v} value={v}>{l}</option>
-          ))}
-        </select>
-        <div style={{
-          padding:"5px 9px",borderRadius:7,fontSize:".46rem",fontWeight:700,
-          background:"rgba(36,133,255,.1)",color:C.dim,
-          border:"1px solid rgba(36,133,255,.15)",whiteSpace:"nowrap",letterSpacing:.3
-        }}>{filtered.length}<span style={{color:C.dim,fontWeight:500}}>/{db.length}</span></div>
-      </div>
-
-      {/* ── Kart Listesi ── */}
-      <div style={{flex:1,overflowY:"auto",padding:"8px 8px 20px",background:C.card}}>
-        {filtered.map(pl=>{
-          const isOpen=!!(sel&&sel.id===pl.id);
+  // Tek kart render'ı — TransferRowMemo ile sarılır: yalnız açılan/kapanan kart yeniden çizilir
+  const renderRow=(pl,isOpen)=>{
           // Transfer OVR renk semas: 90+ kirmizi, 80-89 sari, 70-79 gumus, 60-69 bronz, <60 acik turuncu
           const gc=pl.ovr>=90?C.red2:pl.ovr>=80?C.gd:pl.ovr>=70?(isLightTheme()?"#64748b":"#b0bec5"):pl.ovr>=60?(isLightTheme()?"#a16207":"#cd7f32"):C.ora;
           const stColors={contracted:C.red2,expiring:C.gd,listed:C.ac2,free:C.grn2};
@@ -1530,7 +1318,268 @@ function PageTransfer({db,onAction,onAddToSquad,addNews,rep,updateRep,league,fin
               )}
             </div>
           );
+  };
+  return(
+    <div style={{flex:1,display:"flex",flexDirection:"column",minHeight:0}}>
+      {/* ── Transfer Penceresi Durumu ── */}
+      <div style={{flexShrink:0,padding:"8px 14px",
+        background:transferWindowOpen
+          ?"linear-gradient(90deg,rgba(26,184,92,.2) 0%,rgba(26,184,92,.04) 100%)"
+          :"linear-gradient(90deg,rgba(231,76,60,.2) 0%,rgba(231,76,60,.04) 100%)",
+        borderBottom:`1px solid ${transferWindowOpen?"rgba(48,224,112,.25)":"rgba(255,80,80,.25)"}`,
+        display:"flex",alignItems:"center",gap:10,position:"relative",overflow:"hidden"}}>
+        <div style={{position:"absolute",left:0,top:0,bottom:0,width:3,
+          background:transferWindowOpen?"#30e070":"#ff5050",
+          boxShadow:transferWindowOpen?"0 0 14px #30e070cc":"0 0 14px #ff5050cc"}}/>
+        <div style={{width:8,height:8,borderRadius:"50%",flexShrink:0,marginLeft:8,
+          background:transferWindowOpen?"#30e070":"#ff5050",
+          boxShadow:transferWindowOpen?"0 0 10px #30e070bb":"0 0 10px #ff5050bb"}}/>
+        <div style={{flex:1}}>
+          <div style={{fontSize:".54rem",fontWeight:900,letterSpacing:.8,textTransform:"uppercase",
+            color:transferWindowOpen?C.grn2:C.red2,lineHeight:1.2}}>
+            {transferWindowOpen?"Transfer Penceresi Açık":"Transfer Penceresi Kapalı"}
+          </div>
+          {transferWindowOpen&&<div style={{fontSize:".42rem",color:"rgba(48,224,112,.55)",marginTop:1}}>{currentMonth} • Teklif yapılabilir</div>}
+          {!transferWindowOpen&&<div style={{fontSize:".44rem",fontWeight:600,marginTop:1,
+            color:isLightTheme()?"#7c2d12":"#ffb98a"}}>Serbest oyuncular hariç teklif verilemez</div>}
+        </div>
+        {pendingSquad.length>0&&<div style={{
+          fontSize:".46rem",background:"rgba(232,184,58,.18)",color:C.gd,
+          padding:"3px 10px",borderRadius:12,border:"1px solid rgba(232,184,58,.35)",fontWeight:700,
+          boxShadow:"0 0 8px rgba(232,184,58,.15)"}}>
+          ⏳ {pendingSquad.length} bekliyor
+        </div>}
+      </div>
+      {/* ── Transfer Hareketliliği Seçici ── */}
+      <div style={{flexShrink:0,padding:"6px 14px",
+        background:C.nav,
+        borderBottom:"1px solid rgba(77,166,255,0.08)",
+        display:"flex",alignItems:"center",gap:8}}>
+        <span style={{fontSize:".44rem",color:C.dim,whiteSpace:"nowrap",letterSpacing:.5,textTransform:"uppercase",fontWeight:600}}>Hareketlilik</span>
+        <div style={{display:"flex",gap:4,background:C.inset,borderRadius:8,padding:"2px",border:"1px solid rgba(77,166,255,0.08)"}}>
+        {[
+          {key:"slow",  label:"Yavaş",     icon:"🐢"},
+          {key:"normal",label:"Normal",    icon:"⚽"},
+          {key:"fast",  label:"Hızlı",     icon:"🔥"},
+        ].map(({key,label,icon})=>{
+          const active=transferPace===key;
+          const col=key==="slow"?"#5dade2":key==="normal"?"#30e070":"#ff6060";
+          return(
+            <button key={key} onClick={()=>onPaceChange(key)}
+              style={{
+                padding:"4px 11px",borderRadius:6,cursor:"pointer",
+                fontFamily:"inherit",fontSize:".46rem",fontWeight:active?800:500,
+                letterSpacing:active?.4:0,
+                background:active?`linear-gradient(135deg,${col}33,${col}18)`:"transparent",
+                border:active?`1px solid ${col}55`:"1px solid transparent",
+                color:active?col:C.dim,
+                display:"flex",alignItems:"center",gap:4,
+                transition:"all .18s",
+                boxShadow:active?`0 0 10px ${col}22`:"none"
+              }}>
+              <span style={{fontSize:".58rem"}}>{icon}</span>
+              <span>{label}</span>
+            </button>
+          );
         })}
+        </div>
+        <span style={{marginLeft:"auto",fontSize:".43rem",color:C.dmr,fontStyle:"italic"}}>
+          {transferPace==="slow"?"Az teklif gelir":transferPace==="fast"?"Pazar çok hareketli":"Dengeli pazar"}
+        </span>
+      </div>
+      {/* ── Kadro Dolu Uyarısı ── */}
+      {squadFull&&(
+        <div style={{flexShrink:0,padding:"9px 14px",
+          background:"linear-gradient(90deg,rgba(231,76,60,.2) 0%,rgba(231,76,60,.06) 100%)",
+          borderBottom:"1px solid rgba(255,80,80,.25)",
+          display:"flex",alignItems:"center",gap:10,position:"relative",overflow:"hidden"}}>
+          <div style={{position:"absolute",left:0,top:0,bottom:0,width:3,
+            background:"#ff5050",boxShadow:"0 0 12px #ff5050cc"}}/>
+          <span style={{fontSize:".9rem",marginLeft:4}}>⛔</span>
+          <div style={{flex:1}}>
+            <div style={{fontSize:".54rem",fontWeight:900,color:C.red2,letterSpacing:.7,textTransform:"uppercase"}}>Kadro Dolu — {squadCount}/32</div>
+            <div style={{fontSize:".43rem",color:"rgba(232,151,90,.75)",marginTop:2}}>Önce bir oyuncu sat veya kadrodan çıkar</div>
+          </div>
+          <div style={{fontSize:".62rem",fontWeight:900,
+            background:"rgba(255,80,80,.15)",border:"1px solid rgba(255,80,80,.3)",
+            borderRadius:7,padding:"5px 10px",color:C.red2,
+            boxShadow:"0 0 10px rgba(255,80,80,.15)"}}>{squadCount}/32</div>
+        </div>
+      )}
+      {/* ── Transfer Yasağı Uyarısı ── */}
+      {finans&&finans.transferBan&&finans.transferBan.active&&(
+        <div style={{flexShrink:0,padding:"9px 14px",
+          background:"linear-gradient(90deg,rgba(142,68,173,.2) 0%,rgba(142,68,173,.06) 100%)",
+          borderBottom:"1px solid rgba(155,89,182,.3)",
+          display:"flex",alignItems:"center",gap:10,position:"relative",overflow:"hidden"}}>
+          <div style={{position:"absolute",left:0,top:0,bottom:0,width:3,
+            background:"#9b59b6",boxShadow:"0 0 12px #9b59b6cc"}}/>
+          <span style={{fontSize:".9rem",marginLeft:4}}>🚫</span>
+          <div style={{flex:1}}>
+            <div style={{fontSize:".54rem",fontWeight:900,color:"#c39bd3",letterSpacing:.7,textTransform:"uppercase"}}>Transfer Yasağı Aktif</div>
+            <div style={{fontSize:".43rem",color:"rgba(165,105,189,.75)",marginTop:2}}>Bütçeyi artıya çevirerek yasağı kaldırabilirsin</div>
+          </div>
+          <div style={{fontSize:".5rem",background:"rgba(142,68,173,.2)",border:"1px solid rgba(155,89,182,.35)",
+            borderRadius:7,padding:"5px 9px",color:"#c39bd3",fontWeight:800,textAlign:"center",
+            boxShadow:"0 0 10px rgba(142,68,173,.2)"}}>🚫 YASAK</div>
+        </div>
+      )}
+      {/* ── Bütçe Uyarısı (1. sezon) ── */}
+      {finans&&finans.transferBan&&finans.transferBan.budgetWarning&&!finans.transferBan.active&&(
+        <div style={{flexShrink:0,padding:"9px 14px",
+          background:"linear-gradient(90deg,rgba(230,126,34,.18) 0%,rgba(230,126,34,.05) 100%)",
+          borderBottom:"1px solid rgba(230,126,34,.25)",
+          display:"flex",alignItems:"center",gap:10,position:"relative",overflow:"hidden"}}>
+          <div style={{position:"absolute",left:0,top:0,bottom:0,width:3,
+            background:"#e67e22",boxShadow:"0 0 12px #e67e22aa"}}/>
+          <span style={{fontSize:".9rem",marginLeft:4}}>⚠️</span>
+          <div style={{flex:1}}>
+            <div style={{fontSize:".54rem",fontWeight:900,color:"#e67e22",letterSpacing:.7,textTransform:"uppercase"}}>Bütçe Uyarısı</div>
+            <div style={{fontSize:".43rem",color:"rgba(232,151,90,.75)",marginTop:2}}>Gelecek sezon sonuna kadar kapatmazsan transfer yasağı alırsın</div>
+          </div>
+          <div style={{fontSize:".5rem",background:"rgba(230,126,34,.15)",border:"1px solid rgba(230,126,34,.3)",
+            borderRadius:7,padding:"5px 9px",color:"#e67e22",fontWeight:800,
+            boxShadow:"0 0 10px rgba(230,126,34,.15)"}}>⚠️ UYARI</div>
+        </div>
+      )}
+      {/* ── İtibar + Bütçe Üst Bar ── */}
+      {(rep||finans)&&<div style={{
+        flexShrink:0,padding:"8px 14px",
+        background:C.gradCard,
+        borderBottom:"1px solid rgba(77,166,255,0.1)",
+        display:"flex",gap:10,alignItems:"center"
+      }}>
+        {rep&&<div style={{display:"flex",alignItems:"center",gap:8,flex:1,minWidth:0}}>
+          <div style={{
+            padding:"3px 9px",borderRadius:20,fontSize:".43rem",fontWeight:800,letterSpacing:.6,
+            background:`linear-gradient(135deg,${repCol}25,${repCol}10)`,
+            color:repCol,border:`1px solid ${repCol}44`,
+            boxShadow:`0 0 10px ${repCol}18`,whiteSpace:"nowrap"
+          }}>⭐ {repLbl}</div>
+          <div style={{flex:1,height:5,background:C.surfaceHover,borderRadius:3,overflow:"hidden",position:"relative"}}>
+            <div style={{position:"absolute",left:0,top:0,bottom:0,
+              width:repPts+"%",
+              background:`linear-gradient(90deg,${repCol}aa,${repCol})`,
+              borderRadius:3,boxShadow:`0 0 8px ${repCol}55`,
+              transition:"width .4s ease"}}/>
+          </div>
+          <span style={{fontSize:".52rem",fontWeight:800,color:repCol,minWidth:24,textAlign:"right"}}>{repPts}</span>
+        </div>}
+        {rep&&finans&&<div style={{width:1,height:20,background:"rgba(77,166,255,0.12)"}}/>}
+        {finans&&<div style={{display:"flex",alignItems:"center",gap:6,flexShrink:0}}>
+          <div style={{textAlign:"right"}}>
+            {/* Kullanılabilir transfer bütçesi — Finans ve Kulüp Merkezi ile aynı değer/format */}
+            {(()=>{const b=finans.transferBudget??finans.budget;return(<>
+            <div style={{fontSize:".38rem",color:C.dim,letterSpacing:.8,textTransform:"uppercase",marginBottom:1}}>Transfer Bütçesi</div>
+            <div style={{fontSize:".72rem",fontWeight:900,
+              color:b>=5000?C.grn2:b>=1000?"#e67e22":C.red2,
+              lineHeight:1,textShadow:b>=5000?"0 0 12px #30e07044":b>=1000?"0 0 12px #e67e2244":"0 0 12px #ff505044"}}>
+              {fmtBudgetK(b)}
+            </div></>);})()}
+          </div>
+          {finans.spent>0&&<div style={{textAlign:"right"}}>
+            <div style={{fontSize:".38rem",color:C.dim,letterSpacing:.8,textTransform:"uppercase",marginBottom:1}}>Harcama</div>
+            <div style={{fontSize:".54rem",fontWeight:700,color:"rgba(255,80,80,.7)"}}>
+              -{fmtBudgetK(finans.spent)}
+            </div>
+          </div>}
+        </div>}
+      </div>}
+      {/* ── Sekme bar: Tümü / Serbest ── */}
+      <div style={{flexShrink:0,display:"flex",borderBottom:"1px solid rgba(77,166,255,0.08)",
+        background:C.nav,padding:"0 6px",gap:4}}>
+        {[
+          {free:false,label:"Tümü",icon:"📋",count:db.length,col:C.ac2,activeBg:"rgba(36,133,255,.12)"},
+          {free:true, label:"Serbest",icon:"🆓",count:freeCount,col:C.grn2,activeBg:"rgba(26,184,92,.12)"},
+        ].map(({free,label,icon,count,col,activeBg})=>{
+          const active=showOnlyFree===free;
+          return(
+            <div key={label}
+              style={{flex:1,padding:"9px 8px",textAlign:"center",cursor:"pointer",
+                position:"relative",transition:"all .18s",
+                background:active?activeBg:"transparent",
+                borderRadius:"0 0 0 0"}}
+              onClick={()=>{setShowOnlyFree(free);setSel(null);}}>
+              <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:5}}>
+                <span style={{fontSize:".58rem"}}>{icon}</span>
+                <span style={{fontSize:".54rem",fontWeight:active?800:500,
+                  color:active?col:C.dim,letterSpacing:active?.5:0,
+                  transition:"all .18s"}}>{label}</span>
+                <span style={{fontSize:".42rem",fontWeight:700,
+                  background:active?`${col}25`:C.surfaceHover,
+                  color:active?col:C.dmr,
+                  padding:"1px 6px",borderRadius:10,border:active?`1px solid ${col}40`:"1px solid transparent",
+                  transition:"all .18s"}}>{count}</span>
+              </div>
+              {active&&<div style={{position:"absolute",bottom:0,left:"15%",right:"15%",height:2,
+                background:`linear-gradient(90deg,transparent,${col},transparent)`,
+                boxShadow:`0 0 8px ${col}88`}}/>}
+            </div>
+          );
+        })}
+      </div>
+      {/* ── Filtre bar ── */}
+      <div style={{flexShrink:0,padding:"8px 10px",
+        background:C.nav,
+        borderBottom:"1px solid rgba(77,166,255,0.08)",
+        display:"flex",gap:6,alignItems:"center",flexWrap:"wrap"}}>
+        <div style={{flex:1,minWidth:90,position:"relative",display:"flex",alignItems:"center"}}>
+          <span style={{position:"absolute",left:8,fontSize:".58rem",pointerEvents:"none",zIndex:1,
+            color:q?C.ac2:C.dmr}}>🔍</span>
+          <input value={qInput} onChange={e=>setQInput(e.target.value)} placeholder="Oyuncu veya kulüp ara..."
+            style={{
+              width:"100%",background:q?C.card2:C.card,
+              border:`1px solid ${q?"rgba(77,166,255,.4)":"rgba(77,166,255,.12)"}`,color:C.wh,
+              fontSize:".52rem",padding:"6px 8px 6px 26px",borderRadius:7,outline:"none",
+              fontFamily:"inherit",transition:"all .18s",
+              boxShadow:q?"0 0 12px rgba(77,166,255,.12)":"none"
+            }}/>
+          {qInput&&<span onClick={()=>{setQInput("");setQ("");}} style={{position:"absolute",right:8,fontSize:".55rem",
+            color:C.dim,cursor:"pointer",lineHeight:1}}>✕</span>}
+        </div>
+        <select value={fPos} onChange={e=>setFPos(e.target.value)}
+          style={{
+            background:fPos?C.card2:C.card,
+            border:`1px solid ${fPos?"rgba(77,166,255,.4)":"rgba(77,166,255,.12)"}`,
+            color:fPos?C.wh:C.dim,
+            fontSize:".5rem",padding:"6px 6px",borderRadius:7,fontFamily:"inherit",cursor:"pointer",
+            transition:"all .18s"
+          }}>
+          {["","GK","CB","LB","RB","CM","LM","RM","CAM","CDM","ST"].map(o=>(
+            <option key={o} value={o}>{o||"Mevki"}</option>
+          ))}
+        </select>
+        <select value={sort} onChange={e=>setSort(e.target.value)}
+          style={{
+            background:C.card,border:"1px solid rgba(77,166,255,.12)",
+            color:C.dim,
+            fontSize:".5rem",padding:"6px 6px",borderRadius:7,fontFamily:"inherit",cursor:"pointer"
+          }}>
+          {[["ovr","OVR↓"],["pot","POT↓"],["val","Değer"],["ch","Şans"],["age","Yaş"]].map(([v,l])=>(
+            <option key={v} value={v}>{l}</option>
+          ))}
+        </select>
+        <div style={{
+          padding:"5px 9px",borderRadius:7,fontSize:".46rem",fontWeight:700,
+          background:"rgba(36,133,255,.1)",color:C.dim,
+          border:"1px solid rgba(36,133,255,.15)",whiteSpace:"nowrap",letterSpacing:.3
+        }}>{filtered.length}<span style={{color:C.dim,fontWeight:500}}>/{db.length}</span></div>
+      </div>
+
+      {/* ── Kart Listesi ── */}
+      <div ref={listRef} onScroll={onListScroll} style={{flex:1,overflowY:"auto",padding:"8px 8px 20px",background:C.card}}>
+        {visible.map(pl=>(
+          <TransferRowMemo key={pl.id} pl={pl} isOpen={!!(sel&&sel.id===pl.id)} epoch={rowEpoch} render={renderRow}/>
+        ))}
+        {/* Daha fazla göster: parçalı render (40'ar kart) */}
+        {visible.length<filtered.length&&(
+          <button onClick={()=>setLimit(l=>l+TRANSFER_PAGE)} style={{
+            width:"100%",margin:"4px 0 6px",padding:"10px 0",borderRadius:8,cursor:"pointer",fontFamily:"inherit",
+            background:"rgba(36,133,255,.12)",border:"1px solid rgba(36,133,255,.35)",
+            color:isLightTheme()?"#1e3a8a":"#cfe3ff",fontSize:".56rem",fontWeight:800,letterSpacing:.4}}>
+            Daha Fazla Göster ({visible.length} / {filtered.length}) — +{Math.min(TRANSFER_PAGE,filtered.length-visible.length)} Yükle
+          </button>
+        )}
         {filtered.length===0&&(
           <div style={{textAlign:"center",padding:"40px 20px",color:C.dmr}}>
             <div style={{fontSize:"2.2rem",marginBottom:10,filter:"grayscale(.5)"}}>🔍</div>

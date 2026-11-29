@@ -4130,8 +4130,10 @@ function App(){
           </div>
         )}
         {/* Sayfa içeriği - TAM EKRAN */}
-        <div style={{flex:1,display:"flex",minHeight:0,overflow:"hidden"}}
+        <div style={{flex:1,display:"flex",flexDirection:clubSectionOf(page)?"column":"row",minHeight:0,overflow:"hidden"}}
           onClick={()=>digerOpen&&setDigerOpen(false)}>
+          {/* Kulüp bölümü sekmeleri: Yönetim & Mağaza (Finans) · Stadyum (İlişkiler & Basın) */}
+          <ClubSectionTabs page={page} onPick={(p)=>{setPage(p);setDigerOpen(false);}}/>
           {page==="diger" ? <PageDigerMenu onSelect={(p)=>{setPage(p);setDigerOpen(false);}} currentPage={page}/>
             : page==="merkez"     ? <ClubHub3D squad={squad} youth={youth} season={season} fans={fans} rep={rep} transferBudget={transferBudget} clubName={clubName} onNavigate={(p)=>{setPage(p);setDigerOpen(false);}}/>
             : page==="home"       ? <PageHome season={season} clubName={clubName} activeScenario={activeScenario} squad={squad} careerStats={careerStats} db={db}/>

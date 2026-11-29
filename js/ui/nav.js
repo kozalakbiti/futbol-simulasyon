@@ -141,14 +141,14 @@ function PageAyarlar({transferPace="normal",onPaceChange=()=>{},skipPreMatch=fal
 const DIGER_PAGES=[
   {i:"📰",l:"Haberler",     p:"haberler"},
   {i:"🏟️",l:"Takımlar",    p:"takimlar"},
-  {i:"🎤",l:"Basın",        p:"basin"},
-  {i:"👥",l:"İlişkiler",   p:"taraftar"},
+  {i:"🏟️",l:"Stadyum · İlişkiler & Basın", p:"taraftar"},
+  {i:"🏢",l:"Yönetim · Finans", p:"finans"},
   {i:"📖",l:"Oyun Rehberi", p:"rehber"},
   {i:"⚙️",l:"Ayarlar",       p:"ayarlar"},
 ];
 const LABELS={merkez:"Kulüp Kampüsü",home:"Kulüp Yönetimi",kadro:"Kadro",fikstur:"Fikstür",formasyon:"Form & Taktik",
   antrenman:"Antrenman",transfer:"Transfer Pazarı",yetenek:"Altyapı",
-  diger:"Diğer",kaydet:"Kaydet / Yükle",haberler:"Haberler",finans:"Finans",
+  diger:"Diğer",kaydet:"Kaydet / Yükle",haberler:"Haberler",finans:"Yönetim · Finans",taraftar:"Stadyum · İlişkiler",basin:"Stadyum · Basın",
   istatistik:"İstatistikler",takimlar:"Takımlar",ayarlar:"Ayarlar"};
 
 // ═══════════════════════════════════════════════════════════════
@@ -162,13 +162,34 @@ const HUB_TABS=[
   {i:"📋",l:"Taktik", p:"formasyon",ic:"tactics",pages:["formasyon"]},
   {i:"💼",l:"Kulüp",  p:"kulup",ic:"briefcase",  pages:[]},
 ];
-// Kulüp çekmecesi (3×3). Transfer/Antrenman/Altyapı/Finans → 3D Kampüs; Fikstür → alt bar
+// Kulüp bölümleri — 3D kampüs binalarına bağlı sekmeli ekranlar
+//   Yönetim & Mağaza → Finans · Stadyum → İlişkiler & Basın & İtibar
+const CLUB_SECTIONS={
+  yonetim:{i:"🏢",l:"Yönetim & Mağaza",col:"#b45309",tabs:[{p:"finans",i:"💰",l:"Finans"}]},
+  stadyum:{i:"🏟️",l:"Stadyum",col:"#2563eb",tabs:[{p:"taraftar",i:"👥",l:"İlişkiler"},{p:"basin",i:"🎤",l:"Basın"},{p:"itibar",i:"🏅",l:"İtibar"}]},
+};
+const clubSectionOf=(page)=>Object.keys(CLUB_SECTIONS).find(k=>CLUB_SECTIONS[k].tabs.some(t=>t.p===page))||null;
+function ClubSectionTabs({page,onPick}){
+  const key=clubSectionOf(page); if(!key) return null;
+  const S=CLUB_SECTIONS[key]; const lt=isLightTheme();
+  return(
+    <div style={{flexShrink:0,display:"flex",alignItems:"center",gap:6,padding:"6px 10px",background:C.nav,
+      borderBottom:`1px solid ${C.brd}`,borderTop:`3px solid ${S.col}`}}>
+      <span style={{fontSize:".56rem",fontWeight:800,color:lt?"#0f172a":"#eef4ff",whiteSpace:"nowrap",marginRight:4}}>{S.i} {S.l}</span>
+      {S.tabs.map(t=>{const a=t.p===page;return(
+        <button key={t.p} onClick={()=>onPick(t.p)} style={{padding:"5px 10px",borderRadius:7,cursor:"pointer",fontFamily:"inherit",
+          fontSize:".52rem",fontWeight:a?800:600,whiteSpace:"nowrap",
+          background:a?S.col:"transparent",color:a?"#fff":(lt?"#1e293b":"#c8d6ec"),
+          border:`1px solid ${a?S.col:C.brd2}`}}>{t.i} {t.l}</button>);})}
+    </div>
+  );
+}
+// Kulüp çekmecesi (2 satır × 3). Stadyum (İlişkiler/Basın/İtibar), Yönetim (Finans), Transfer,
+//   Antrenman, Altyapı → 3D Kulüp Kampüsü binaları; Fikstür → alt bar
+//   pages: girişin aktif sayıldığı sayfalar (opsiyonel)
 const KULUP_PAGES=[
   {i:"📊",l:"İstatistik", p:"istatistik",ic:"chart"},
-  {i:"👥",l:"İlişkiler",  p:"taraftar",ic:"handshake"},
-  {i:"🏅",l:"İtibar",     p:"itibar",ic:"medal"},
   {i:"📰",l:"Haberler",   p:"haberler",ic:"news"},
-  {i:"🎤",l:"Basın",      p:"basin",ic:"mic"},
   {i:"🏟️",l:"Takımlar",   p:"takimlar",ic:"shield"},
   {i:"⚙️",l:"Ayarlar",    p:"ayarlar",ic:"settings"},
   {i:"💾",l:"Kaydet",     p:"kaydet",ic:"save"},
@@ -207,14 +228,14 @@ function StatusTicker({items=[],onMatch,matchDisabled=false,matchLabel="MAÇ"}){
 }
 
 function BottomNav({page,kulupOpen,onTab,onKulupPick}){
-  const inKulup=KULUP_PAGES.some(k=>k.p===page)&&!HUB_TABS.some(t=>t.pages.includes(page));
+  const inKulup=KULUP_PAGES.some(k=>(k.pages||[k.p]).includes(page))&&!HUB_TABS.some(t=>t.pages.includes(page));
   return(
     <div style={{position:"relative",flexShrink:0}}>
       {kulupOpen&&(
         <div className="fade-in-up" style={{position:"absolute",bottom:"100%",left:6,right:6,zIndex:60,marginBottom:36,
           background:C.card,border:`1px solid ${C.brd}`,borderRadius:12,padding:8,
           boxShadow:"0 -8px 30px rgba(0,0,0,.25)",display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:6}}>
-          {KULUP_PAGES.map(k=>{const a=page===k.p;return(
+          {KULUP_PAGES.map(k=>{const a=(k.pages||[k.p]).includes(page);return(
             <button key={k.p} onClick={()=>onKulupPick(k.p)} style={{display:"flex",flexDirection:"column",alignItems:"center",gap:3,
               padding:"8px 2px",borderRadius:9,cursor:"pointer",fontFamily:"inherit",
               background:a?C.ac3:C.surface,border:`1px solid ${a?C.ac2:C.brd2}`,color:a?C.ac2:C.wh}}>

@@ -77,7 +77,7 @@ const TUTORIAL_STEPS=[
   {
     icon:"💰",
     title:"Bütçe & Finans",
-    desc:"Transfer bütçesi, bonservis ödemelerinin yapıldığı kasadır; tüm ekranlarda aynı değer görünür.",
+    desc:"Finans, Yönetim & Mağaza bölümündedir (3D Kulüp Kampüsü → Yönetim binası). Transfer bütçesi, bonservis ödemelerinin yapıldığı kasadır; tüm ekranlarda aynı değer görünür.",
     pts:[
       "Bonservis kullanılabilir transfer bütçesini aşıyorsa teklif gönderilemez — bütçe transferle eksiye düşmez.",
       "Oyuncu satış geliri tamamen transfer bütçesine eklenir.",
@@ -122,14 +122,14 @@ const TUTORIAL_STEPS=[
     title:"3D Kulüp Kampüsü",
     desc:"Merkez ekranındaki 3D kampüste bir binaya dokun; özet bilgi ve ilgili sayfaya kısayol açılır.",
     pts:[
-      "🏟️ Stadyum: seyirci, taraftar mutluluğu, finans & stadyum.",
-      "🏢 Yönetim & Mağaza: itibar, taraftar güveni, transfer bütçesi, transfer ve ilişkiler.",
+      "🏟️ Stadyum: seyirci, taraftar mutluluğu; İlişkiler, Basın ve İtibar sekmeleri.",
+      "🏢 Yönetim & Mağaza: taraftar güveni, transfer bütçesi; Finans sekmesi ve transfer.",
       "⚽ Antrenman Sahası: kadro, kondisyon, sonraki rakip; antrenman ve formasyon.",
       "🏃 Fitness & Kondisyon: yorgun oyuncular ve kondisyon antrenmanı.",
       "🏥 Sağlık Merkezi: sakat oyuncular ve iyileşme durumu.",
       "🌟 Altyapı Akademisi: genç oyuncular, en yüksek potansiyel.",
     ],
-    tip:"💡 Kampüsü döndürüp yakınlaştırabilirsin.",
+    tip:"💡 Stadyum (İlişkiler, Basın, İtibar) ve Yönetim (Finans, Mağaza) bölümlerine 3D Kulüp Kampüsü'ndeki binalardan girilir. Kampüsü döndürüp yakınlaştırabilirsin.",
     highlight:"merkez",
     img:"🏟️"
   },
