@@ -19,7 +19,9 @@ const LANDSCAPE3D_PAL={
           house:[0x343a46,0x30353f,0x2b333f,0x383840,0x2f2c34],tower:[0x232c3a,0x283040,0x1e2734,0x2c3442,0x262a36],trim:0x444c5a,base:0x1a1f28,
           glass:[0x141c28,0x18222f,0x101824],lit:0xf6cf7c,litP:0.45,road:0x1c2026,walk:0x2c323a,path:0x2a2c2a,line:0x6a6a5c,pole:0x14181e,lamp:0xffe6a8,shadow:0.4,tree:0x3c5060,car:0.35},
 };
-function buildLandscape3D(THREE,light){
+// scenery (deplasman): "town" → şehir kuleleri yok, ek ağaç kümeleri (kasaba) · "city" → yoğun ve yüksek silüet · "" eski görünüm
+function buildLandscape3D(THREE,light,scenery){
+  const TOWN=scenery==="town", CITY=scenery==="city";
   const P=LANDSCAPE3D_PAL[light]||LANDSCAPE3D_PAL.noon;
   const g=new THREE.Group(); g.name="landscape";
   const r=day3dRand(24681);
@@ -141,10 +143,10 @@ function buildLandscape3D(THREE,light){
   }
 
   // ── Şehir silüeti: apartman blokları ve cam iş kuleleri ──
-  const NT=46;
+  const NT=TOWN?0:CITY?70:46;
   for(let i=0;i<NT;i++){
     const th=(i+r()*0.5)/NT*Math.PI*2, R=222+r()*26, x=Math.cos(th)*R, z=Math.sin(th)*R, ry=Math.atan2(-x,-z);
-    const office=r()<0.4, w=11+r()*8, d=11+r()*6, fl=office?7+Math.floor(r()*6):4+Math.floor(r()*5), fh=3.2, h=fl*fh+1, c=pick(P.tower);
+    const office=r()<(CITY?0.6:0.4), w=11+r()*8, d=11+r()*6, fl=(office?7+Math.floor(r()*6):4+Math.floor(r()*5))+(CITY?4+Math.floor(r()*7):0), fh=3.2, h=fl*fh+1, c=pick(P.tower);
     at(x,z,ry);
     bx(w+1,1.4,d+1,0,0,0,P.base); bx(w,h-1,d,0,1,0,c);
     if(office){                                                                      // bant camlar + düşey kanatlar
@@ -198,6 +200,10 @@ function buildLandscape3D(THREE,light){
   for(let i=0;i<60;i++){ const th=(i+0.5)/60*Math.PI*2, R=i%2?186.5:166; pts.push([Math.cos(th)*R,Math.sin(th)*R,0.9+r()*0.35]); }
   for(let i=0;i<18;i++){ const th=r()*Math.PI*2, R=138+r()*18; cluster(Math.cos(th)*R,Math.sin(th)*R,2,12,1.0); }
   for(let i=0;i<26;i++){ const th=r()*Math.PI*2; cluster(Math.cos(th)*212,Math.sin(th)*212,1,4,1.15); }
+  if(TOWN){   // kasaba: kulelerin yerinde ağaç kuşağı + mahalle arası kümeler
+    for(let i=0;i<70;i++){ const th=(i+r()*0.6)/70*Math.PI*2, R=218+r()*30; cluster(Math.cos(th)*R,Math.sin(th)*R,3,10,1.1); }
+    for(let i=0;i<24;i++){ const th=r()*Math.PI*2, R=150+r()*30; cluster(Math.cos(th)*R,Math.sin(th)*R,2,8,1.0); }
+  }
   const inWall=(p)=>Math.abs(Math.abs(p[0])-WX)<2.2&&Math.abs(p[1])<WZ+2||Math.abs(Math.abs(p[1])-WZ)<2.2&&Math.abs(p[0])<WX+2;
   const tp=pts.filter(p=>!inWall(p));
   tp.forEach(p=>shadow(p[0],p[1],3.2*p[2],3.2*p[2],6,0));

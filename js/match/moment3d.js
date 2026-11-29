@@ -547,7 +547,8 @@ function createMoment3DController(api,cfg){
   if(!api||!api.THREE||api.isDisposed()||!lay) throw new Error("Kilit an sahnesi kurulamadı: "+type);
   const THREE=api.THREE, D=PITCH3D_DIM, L=D.halfLen, H=D.halfWid, GW=D.goalWidth/2;
   const isTackle=type==="tackle", isPen=type==="penalty";
-  const setPiece=type==="corner"||type==="freekick"||isPen;
+  // Serbest vuruşta pas verilince (top başka oyuncuya geçti) duran top biter → false (açık oyun)
+  let setPiece=type==="corner"||type==="freekick"||isPen;
   const clamp=(v,a,b)=>v<a?a:v>b?b:v;
   const sgn=(v)=>v>=0?1:-1;
   const wp=(p)=>{ const w=pitchToWorld3D(p[0],p[1]); return {x:w.x,z:w.z}; };
@@ -988,12 +989,13 @@ function createMoment3DController(api,cfg){
   // Yörünge sürüklemesi durumu: pan = sürükleme sürüyor, lx/ly = son parmak konumu, tapT = çift dokunma
   const camPan={vy:0,ve:0,mt:0,pan:false,axis:"",lockT:0,lockH:0,lx:0,ly:0,tapT:-9,hinted:false};
   const resetPan=()=>{ camPan.vy=camPan.ve=0; camOrbit.yaw-=Math.round(camOrbit.yaw/(Math.PI*2))*Math.PI*2; camOrbit.tyaw=0; camOrbit.tel=MOMENT3D_ORBIT_EL0; };
+  let movingShot=false;                      // açık oyun şutu: top ekranda geçiyor (hud: bas-çek-bırak)
   const hud=()=>{
     const h={phase,hint:flashT>0?flashMsg:hintFor(),passes,
       touchUi,aiming:aim.on||draw.on,tackle:isTackle,strikeKind:pend.kind,passMode,setPiece:!!setPiece,shotOk,crossOk,
-      strikeHold:sdrag.on||cOrb.on,strikeSet:phase==="strike"&&setPiece&&pend.prev==="set",press:phase==="press"?Math.max(1,Math.ceil(press.t)):0,
+      strikeHold:sdrag.on||cOrb.on,strikeSet:phase==="strike"&&(setPiece&&pend.prev==="set"||movingShot),press:phase==="press"?Math.max(1,Math.ceil(press.t)):0,
       defPlan:defPlan.kind,def:isTackle?defPct.slide+","+defPct.contain+","+defPct.gkout:""};
-    const k=h.phase+"|"+h.hint+"|"+h.passes+"|"+h.touchUi+"|"+h.aiming+"|"+h.strikeKind+"|"+h.passMode+"|"+h.shotOk+"|"+h.crossOk+"|"+h.strikeHold+"|"+h.press+"|"+h.defPlan+"|"+h.def;
+    const k=h.phase+"|"+h.hint+"|"+h.passes+"|"+h.touchUi+"|"+h.aiming+"|"+h.strikeKind+"|"+h.setPiece+"|"+h.passMode+"|"+h.shotOk+"|"+h.crossOk+"|"+h.strikeHold+"|"+h.strikeSet+"|"+h.press+"|"+h.defPlan+"|"+h.def;
     if(k===hudKey) return;
     hudKey=k;
     try{ cfg.onHud&&cfg.onHud(h); }catch(e){ console.error("[3D kilit an] onHud",e); }
@@ -1679,6 +1681,7 @@ function createMoment3DController(api,cfg){
   };
   // recv (isteğe bağlı): ara pası — alıcı bu takım arkadaşı, top tam (wx,wz) boş alanına
   //   toMate=true ile recv: o takım arkadaşının kendisine (öngörülü) pas — dokunulan arkadaş
+  const lastPassFrom={x:NaN,z:NaN};
   const passTo=(wx,wz,loft,recv,toMateForce)=>{
     if(!canAct()||phase==="strike"||isTackle||isPen||!Number.isFinite(wx)||!Number.isFinite(wz)) return false;
     // Tıklanan noktaya ≤5 m takım arkadaşı varsa ona (öngörülü), yoksa boş alana
@@ -1717,8 +1720,9 @@ function createMoment3DController(api,cfg){
     const cut=Math.random()<pCut;
     // Ofsayt pas ANINDAKİ konuma göre (kornerden doğrudan gelen topta ofsayt yok)
     passInfo.off=!(type==="corner"&&phase==="set")&&isOffside(r);
-    if(phase==="set") startPlay();
+    if(phase==="set"){ startPlay(); if(type==="freekick") setPiece=false; }   // frikikten pas → açık oyun (başlık + canlı top)
     showDots(B.x,B.z,px,pz,lofted);
+    lastPassFrom.x=B.x; lastPassFrom.z=B.z;                                  // şut topunun giriş yönü (pas yönü)
     const fromA=ctlA(); fromA.ax=fromA.x; fromA.az=fromA.z; fromA.vx*=0.3; fromA.vz*=0.3;
     if(api.setTimeScale&&timeScale<1){ timeScale=1; api.setTimeScale(1); }  // bırakıldığı an tam hız
     const T=actors.kickTo(px,pz,lofted,passMulFor(Math.hypot(px-B.x,pz-B.z),lofted));   // 0 ms bekleme, gerçekçi tempo
@@ -1817,6 +1821,7 @@ function createMoment3DController(api,cfg){
     if(isPen) key=power>80?"power":"shot"; // güçlü vuruş seçeneği yalnız yeşil bölgenin üstünde (tatlı bölge avantajı olmasın)
     if((type==="oneonone"||type==="scramble"||type==="longshot")&&passes===0&&carried>6) key="carry";
     const rl=roll(key,power,ev.q,false);
+    if(tm&&tm.miss){ rl.success=false; zHit=sgn(tm.dN)*(GW+1.2+Math.random()*2.5); }   // kaçan top: çerçeve dışı
     // Sonuç FİZİKTEN: baraj/oyuncu kapsülü → block, direk → post, kaleci erişimi → save,
     // çerçeve dışı → wide; yalnız kalecinin yetişemediği yerden çizgiyi geçen top gol
     const ln=shotLaunch(power);
@@ -1825,9 +1830,10 @@ function createMoment3DController(api,cfg){
       // Tepede (yüksek top) vuruş: hedef yüksekliği artar → üstten auta meyilli; ideal: sert + alçak
       if(tm.hErr>0) ln.ty+=tm.hErr*(tm.high?2.0:0.9);
       ln.speed*=tm.ideal?1.08:1-0.1*tm.hErr;
-      flash(tm.ideal?"Mükemmel zamanlama! Sert ve isabetli vuruş":tm.high?"Top havadayken vuruldu: şut yükseldi":Math.abs(tm.dN)>0.7?"Top kaydı: vuruş yana gitti":"Zamanlama iyi değil");
+      if(tm.miss){ ln.ty+=0.6; flash("Top kaçtı! Zamanında dokunulmadı, vuruş auta gitti"); }
+      else flash(tm.ideal?"Mükemmel zamanlama! Sert ve isabetli vuruş":tm.high?"Top havadayken vuruldu: şut yükseldi":Math.abs(tm.dN)>0.7?"Top kaydı: vuruş yana gitti":"Zamanlama iyi değil");
     }
-    const sh=physShot({x:B.x,z:B.z,y:B.y+(tm?tm.y:0),tz:zHit,ty:ln.ty,speed:ln.speed,side,top:ln.top,success:rl.success,pw:power});
+    const sh=physShot({x:B.x+(tm&&tm.ox||0),z:B.z+(tm&&tm.oz||0),y:B.y+(tm?tm.y:0),tz:zHit,ty:ln.ty,speed:ln.speed,side,top:ln.top,success:rl.success,pw:power});
     const actName=key==="power"||key==="carry"?"shot":key;
     emit(mk(sh.goal,actName,sh.kind,name,power,ev.q,rl.chance,sh.goal,false));
     a.vx*=0.2; a.vz*=0.2;
@@ -1850,24 +1856,69 @@ function createMoment3DController(api,cfg){
   //   ideal yükseklik (yarım vole, hN 0.12–0.45) → sert ve isabetli; tepede → üstten auta meyilli;
   //   salınımın ucunda → yatay sapma. Duran topta (frikik, penaltı, korner) top tamamen sabit.
   const MOMENT3D_SB_IDEAL=[0.12,0.45];
+  // Açık oyun şut rotası: ideal pencere (vuruş noktasına uzaklık, m) · dokunuşta top hızı · en uzun nişan süresi (sn)
+  const MOMENT3D_SB_WIN=0.32, MOMENT3D_SB_SLOW=0.15, MOMENT3D_SB_HOLD=1.2;
   const sball={on:false,t:0,A:0,D:0,T:0.75,W:1.9,px:0,pz:0,ox:0,oy:0,oz:0,hN:0,dN:0,y:0,apply:false};
   const startStrikeRoll=()=>{
-    sball.on=false; sball.apply=false; sball.ox=sball.oy=sball.oz=0;
+    sball.on=false; sball.apply=false; sball.pat=""; sball.miss=false; sball.done=false; movingShot=false; sball.ox=sball.oy=sball.oz=0;
     if(actors.setBallIdleOffset) actors.setBallIdleOffset(0,0,0);
     if(!actors.setBallIdleFx) return;
     if(setPiece||isPen||pend.prev!=="play"){ actors.setBallIdleFx(0,0); return; }
     // Pozisyon tipine göre sekme yüksekliği (A, m) / salınım genliği (D, m) / sekme periyodu (T, sn)
     const cross=pend.kind==="cross";
-    const P=type==="cross"||cross?{A:0.42,D:0.3,T:0.82}:type==="scramble"?{A:0.34,D:0.32,T:0.62}
-      :type==="longshot"?{A:0.26,D:0.22,T:0.78}:{A:0.3,D:0.24,T:0.72};
     let ux=pend.tx-B.x, uz=pend.tz-B.z; const ul=Math.hypot(ux,uz)||1; ux/=ul; uz/=ul;
-    Object.assign(sball,{on:true,t:Math.random()*P.T,A:P.A,D:P.D,T:P.T,W:P.T*2.6,px:-uz,pz:ux});
+    if(pend.kind==="shot"){
+      // NSM ŞUT (kısa Bezier yayı): top vuruş noktasının hemen yakınında, ekranın alt bölümünde yan kenardan
+      //   girer (vuruş noktasından ~0.55 m ileride → ekranda ~%85 boy, varışta %100) ve pas/orta yönüne göre
+      //   kavisli bir yayla vuruş noktasına (B) süzülür (~1.1–1.4 sn). Dokunulmazsa aynı yönde kayıp ekrandan çıkar.
+      //   Eğri (lat = yanal, dep = kamera ekseninde ileri, h = yükseklik): P0 kenar → P1 kontrol → P2 = B.
+      strikePose(B.x,B.z,pend.tx,pend.tz,pend.kind,strikeTmp);
+      let cx=B.x-strikeTmp.px, cz=B.z-strikeTmp.pz; const cd=Math.hypot(cx,cz)||MOMENT3D_STRIKE_BACK; cx/=cd; cz/=cd;
+      const rx=-cz, rz=cx, inX=B.x-lastPassFrom.x, inZ=B.z-lastPassFrom.z, li=-(inX*rx+inZ*rz);
+      const sd=Number.isFinite(li)&&Math.abs(li)>0.5?(li>0?1:-1):(Math.random()<0.5?-1:1);   // topun geldiği taraf
+      const dep0=0.55, hw=(cd+dep0)*Math.tan((strikeTmp.fov||PITCH3D_FOV)*Math.PI/360)*Math.max(0.3,camAsp());
+      const air=type==="cross"||!!(passInfo&&passInfo.lofted);                 // orta / havadan pas: alçalan yay
+      const L0=sd*(hw*1.02+BALL_R), bend=0.25+Math.random()*0.2;
+      const ovr=clamp(num(P.ovr,65),40,99);
+      const S=clamp(1.1+(ovr-60)/30*0.3,1.1,1.4)*(0.96+Math.random()*0.08);   // varış süresi: yüksek OVR → sakin
+      Object.assign(sball,{on:true,pat:air?"air":"ground",side:sd,S,t:0,u:0,done:false,miss:false,ideal:false,
+        q:[L0,dep0,air?0.85:0, sd*hw*0.25,dep0*(1+bend),air?0.55:0.04, 0,0,0], dep:1,lat:L0,fx:cx,fz:cz,px:rx,pz:rz,hN:0,dN:0});
+      actors.setBallIdleFx(2.4,0);
+      stepStrikeBall(0);
+      movingShot=true; hud();
+      return;
+    }
+    const Q=type==="cross"||cross?{A:0.42,D:0.3,T:0.82}:type==="scramble"?{A:0.34,D:0.32,T:0.62}
+      :type==="longshot"?{A:0.26,D:0.22,T:0.78}:{A:0.3,D:0.24,T:0.72};
+    Object.assign(sball,{on:true,pat:"",t:Math.random()*Q.T,A:Q.A,D:Q.D,T:Q.T,W:Q.T*2.6,px:-uz,pz:ux});
     actors.setBallIdleFx(2.4,0);                                              // kendi ekseninde dönüş (rad/sn)
   };
   // Gerçek zamanla (vuruş ekranında oyun saati ~durmuş) topun sekme + salınım ofseti
   const stepStrikeBall=(rdt)=>{
     if(!sball.on) return;
     sball.t+=rdt;
+    if(sball.pat){
+      // Karesel Bezier: B(u) = (1−u)²·P0 + 2u(1−u)·P1 + u²·P2, u = T(1.15 − 0.15T), T = t/S (hafif yavaşlayarak varış, hız sürekli). u > 1:
+      //   varıştaki teğet hızıyla aynı yönde kaymaya devam eder (dokunulmazsa ekrandan çıkar → kaçtı).
+      const q=sball.q, T=sball.t/sball.S;
+      let lat, dep, oy;
+      if(T<=1){ const u=T*(1.15-0.15*T), a=(1-u)*(1-u), b=2*u*(1-u), c=u*u;
+        lat=a*q[0]+b*q[3]+c*q[6]; dep=a*q[1]+b*q[4]+c*q[7]; oy=a*q[2]+b*q[5]+c*q[8]; }
+      else { const e=(T-1)*sball.S, k=0.85*2/sball.S;                          // teğet hız: u'(1)=0.85 → 0.85·2·(P2−P1)/S
+        lat=(q[6]-q[3])*k*e; dep=(q[7]-q[4])*k*e; oy=0; }
+      oy=Math.max(0,oy);
+      const dd=Math.hypot(lat,dep);
+      sball.u=Math.min(1,T); sball.lat=lat; sball.oy=oy; sball.dep=T<=1?dd:-dd;   // + varmadan önce, − geçtikten sonra
+      sball.ideal=dd<=MOMENT3D_SB_WIN;                                          // ideal vuruş penceresi (halka parlar)
+      sball.ox=sball.fx*dep+sball.px*lat; sball.oz=sball.fz*dep+sball.pz*lat;
+      if(actors.setBallIdleOffset) actors.setBallIdleOffset(sball.ox,sball.oy,sball.oz);
+      if(T>1.9) sball.done=true;
+      else if(T>1&&api.worldToScreen){                                          // vuruş noktasını geçti: ekrandan çıktı mı?
+        const b=strikeBallScreen(sbTmp), r=rectOf();
+        if(!b||(r&&(b.y-b.r>r.bottom||b.x+b.r<r.left||b.x-b.r>r.right))) sball.done=true;
+      }
+      return;
+    }
     const ph=(sball.t/sball.T)%1, hN=4*ph*(1-ph);                 // 0 (yerde) … 1 (tepe): parabol
     const dN=Math.sin(sball.t*Math.PI*2/sball.W);                  // −1 … 1 yatay salınım
     sball.hN=hN; sball.dN=dN; sball.oy=sball.A*hN;
@@ -1876,8 +1927,8 @@ function createMoment3DController(api,cfg){
   };
   // apply=true: vuruş onaylandı → anlık hN/dN/yükseklik strike()'a aktarılır (iptalde aktarılmaz)
   const stopStrikeRoll=(apply)=>{
-    if(sball.on&&apply){ sball.apply=true; sball.y=sball.oy; }
-    sball.on=false; sball.ox=sball.oy=sball.oz=0;
+    if(sball.on&&apply){ sball.apply=true; sball.y=sball.oy; sball.lox=sball.pat?sball.ox:0; sball.loz=sball.pat?sball.oz:0; }
+    sball.on=false; movingShot=false; sball.ox=sball.oy=sball.oz=0;
     if(actors.setBallIdleOffset) actors.setBallIdleOffset(0,0,0);
     if(actors.setBallIdleFx) actors.setBallIdleFx(0,0);
   };
@@ -1887,6 +1938,10 @@ function createMoment3DController(api,cfg){
     sball.apply=false;
     const h=sball.hN, lo=MOMENT3D_SB_IDEAL[0], hi=MOMENT3D_SB_IDEAL[1];
     const hErr=h<lo?(lo-h)/lo*0.35:h>hi?(h-hi)/(1-hi):0;
+    if(sball.miss){ sball.miss=false; return {hErr:1,ideal:false,high:false,dN:sball.side||1,y:0,miss:true}; }
+    if(sball.pat){   // Bezier yayı: zamanlama = vuruş noktasına uzaklık (erken: yolda, geç: geçmiş); ox/oz = görünen top
+      const e=Math.abs(sball.dep), hErr=clamp((e-MOMENT3D_SB_WIN)/1.2,0,1), ideal=e<=MOMENT3D_SB_WIN;
+      return {hErr,ideal,high:sball.y>0.7,dN:clamp(sball.lat/0.8,-1,1)*(ideal?0.3:1),y:Math.min(sball.y,0.9),ox:sball.lox||0,oz:sball.loz||0}; }
     return {hErr,ideal:hErr===0&&Math.abs(sball.dN)<0.55,high:h>0.7,dN:sball.dN,y:sball.y};
   };
   // Korner: köşedeki topun arkasından ceza sahasına bakan vuruş ekranı
@@ -3200,7 +3255,7 @@ function createMoment3DController(api,cfg){
         hud(); return;
       }
       if(!p.near){ flash("Vuruş için topun üzerine dokun"); return; }
-      sdrag.pull=setStrike(); sdrag.on=true; sdrag.id=e.pointerId; sdrag.sx=p.sx; sdrag.sy=p.sy; sdrag.t0=nowS(); sdrag.px=e.clientX; sdrag.py=e.clientY; pend.power=landPow;
+      sdrag.pull=setStrike()||!!(sball.on&&sball.pat); sdrag.on=true; sdrag.id=e.pointerId; sdrag.sx=p.sx; sdrag.sy=p.sy; sdrag.t0=nowS(); sdrag.px=e.clientX; sdrag.py=e.clientY; pend.power=landPow;
       if(isCorner){ cAim.power=0; cAim.ang=0; }
       try{ cv.setPointerCapture(e.pointerId); }catch(_){}
       updatePreview(p.sx,p.sy); hud();
@@ -3317,6 +3372,13 @@ function createMoment3DController(api,cfg){
     else if(draw.on) extendDraw(e.clientX,e.clientY);
   };
   const release=(id)=>{ try{ if(cv&&id!=null) cv.releasePointerCapture(id); }catch(_){} };
+  // Ağır çekim nişan süresi doldu / top kaçtı: parmak hâlâ basılı olsa da o anki nişanla vurulur
+  const releaseStrikeDrag=()=>{
+    if(!sdrag.on) return;
+    const id=sdrag.id, sx=sdrag.sx, sy=sdrag.sy;
+    endPull(); hidePreview(); release(id); hud();
+    if(phase==="strike"&&pend.on&&!outcome) confirmStrike(sx,sy);
+  };
   const onUp=(e)=>{
     if(disposed) return;
     if(cOrb.on&&e.pointerId===cOrb.id){ cOrb.on=false; cOrb.id=null; release(e.pointerId); hud(); return; }
@@ -3429,8 +3491,13 @@ function createMoment3DController(api,cfg){
       // Vuruş ekranı: simülasyon durur; süre dolarsa düz vuruş. Topa basılı tutup kaydırırken
       //   (önizleme) süre DURUR — arayüzdeki geri sayım çubuğu da (strikeHold) duraklar.
       if(!sdrag.on&&!cOrb.on) pend.t+=rdt;
-      stepStrikeBall(rdt);
-      if(pend.t>=strikeSec&&!outcome) confirmStrike(0,0);
+      if(sball.on&&sball.pat){
+        // Akıcı ağır çekim: topa basılıyken top durmaz, %15 hızla akar; en çok MOMENT3D_SB_HOLD sn nişan
+        stepStrikeBall(sdrag.on?rdt*MOMENT3D_SB_SLOW:rdt);
+        if(sdrag.on&&(nowS()-(sdrag.t0||0)>=MOMENT3D_SB_HOLD||sball.done)) releaseStrikeDrag();
+        else if(sball.done&&!sdrag.on&&pend.on&&!outcome){ sball.miss=true; confirmStrike(0,0); }   // dokunulmadan kaçtı
+      } else stepStrikeBall(rdt);
+      if(phase==="strike"&&pend.on&&pend.t>=strikeSec&&!outcome) confirmStrike(0,0);
     }
     if(phase!=="strike") simStep(dt,rdt);
     else {
@@ -3487,7 +3554,7 @@ function createMoment3DController(api,cfg){
       if(so!==shotOk||co!==crossOk){ shotOk=so; crossOk=co; hud(); } }
     if(phase==="strike"&&!outcome){
       const b=strikeBallScreen(sbTmp), r=rectOf();
-      if(b&&r){ sbShown=true; try{ cfg.onStrikeBall&&cfg.onStrikeBall(b.x-r.left,b.y-r.top,b.r); }catch(e){} }
+      if(b&&r){ sbShown=true; try{ cfg.onStrikeBall&&cfg.onStrikeBall(b.x-r.left,b.y-r.top,b.r,!!(sball.on&&sball.pat&&sball.ideal)); }catch(e){} }
     } else if(sbShown){ sbShown=false; try{ cfg.onStrikeBall&&cfg.onStrikeBall(null); }catch(e){} }
     const cPw=sdrag.on&&sdrag.pull&&phase==="strike", showPw=cPw||aim.on&&aim.mode==="kick", pwV=cPw?(isCorner?cAim.power:pend.power):aim.power;
     try{ cfg.onFrame&&cfg.onFrame(timeLeft/MOMENT3D_TIME_SEC,showPw?pwV:-1,showPw?moment3dPullColor(pwV):0,cPw); }catch(e){}
@@ -3769,13 +3836,17 @@ function Moment3DStage({moment,mates,myStr,oppStr,oppGkOvr,homeShare,kitColors,v
             else pw.style.opacity="0";
           }
         },
-        onStrikeBall:(x,y,r)=>{
+        onStrikeBall:(x,y,r,hot)=>{
           // Vuruş ekranı rehber halkası sahnedeki gerçek 3D topun üstüne oturur (DOM, React state yok)
           const el=sbRef.current; if(!el) return;
           if(x==null||!Number.isFinite(x)){ el.style.opacity="0"; return; }
           const d=Math.round(r*2);
           el.style.opacity="1"; el.style.left=Math.round(x-r)+"px"; el.style.top=Math.round(y-r)+"px";
           el.style.width=d+"px"; el.style.height=d+"px";
+          // İdeal vuruş penceresi (açık oyun şut rotası): rehber halka parlar
+          if(el.dataset.hot!==(hot?"1":"0")){ el.dataset.hot=hot?"1":"0";
+            el.style.border=hot?"3px solid rgba(255,230,90,.98)":"1px solid rgba(255,255,255,.28)";
+            el.style.boxShadow=hot?"0 0 16px 4px rgba(255,220,70,.85),inset 0 0 10px rgba(255,220,70,.6)":"none"; }
         },
         // Vuruş noktası göstergesi (yeşil iç içe halkalar): (x,y) −1…1, topun merkezine göre (DOM, state yok)
         onStrikeSpot:(x,y)=>{
@@ -3829,7 +3900,7 @@ function Moment3DStage({moment,mates,myStr,oppStr,oppGkOvr,homeShare,kitColors,v
           <span style={{fontSize:"1.5rem",filter:"drop-shadow(0 2px 4px rgba(0,0,0,.5))"}}>{config.icon}</span>
           <div style={{flex:1,minWidth:0}}>
             <div style={{fontSize:".9rem",fontWeight:900,letterSpacing:2,color:"#fff",
-              textShadow:"0 2px 4px rgba(0,0,0,.4)",fontFamily:"'Barlow Condensed',sans-serif"}}>{config.label}</div>
+              textShadow:"0 2px 4px rgba(0,0,0,.4)",fontFamily:"'Barlow Condensed',sans-serif"}}>{moment.type==="freekick"&&hud.setPiece===false?(hud.phase==="strike"?"ŞUT FIRSATI!":"ATAK!"):config.label}</div>
             <div style={{fontSize:".46rem",color:"rgba(255,255,255,.85)",letterSpacing:1,
               whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>
               {min}. DAKİKA · {player.n} · OVR {player.ovr}

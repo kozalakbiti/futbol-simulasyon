@@ -399,7 +399,14 @@ function pitch3dVenue(o){
   const grass=["vert","horiz","check"][hh%3];
   const tint=[-0.8,-0.35,0,0.35,0.8][(hh>>>4)%5];
   const lr=(mh%1000)/1000, light=lr<0.4?"noon":lr<0.7?"sunset":"night";
-  return {size,grass,tint,light};
+  if(!o.away) return {size,grass,tint,light};                  // ev sahibi maçı: standart stadyumumuz (değişmez)
+  // DEPLASMAN: ev sahibi kulübün tahmini itibarı (0–100; güç + lig/turnuva prestiji) → stadyum tipi
+  //   ≤45 küçük açık tribün + kasaba/ağaç · 46–70 iki katlı çatılı + köşe direkleri · 71+ dev arena + şehir silüeti
+  const cb={CL:12,UEFA:9,CON:6,SL:6,TFF1:-8,HAZ:-12}[comp]||0;
+  const rep=Number.isFinite(Number(o.hostRep))?Number(o.hostRep):Math.max(0,Math.min(100,(Number.isFinite(str)?str-55:15)*2.2+cb));
+  const asz=rep<=45?"small":rep<=70?"mid":"big";
+  const col=(c)=>c&&Number.isFinite(c.p)?{p:c.p>>>0,s:Number.isFinite(c.s)?c.s>>>0:0xf2f2f2}:null;
+  return {size:asz,grass,tint,light,away:true,rep:Math.round(rep),hostCol:col(o.hostCol),ourCol:col(o.ourCol),scenery:asz==="small"?"town":asz==="big"?"city":""};
 }
 // Kurulumda kullanılan biçim: venue yoksa eski görünüm (gündüz: büyük İngiliz tribünleri + öğle güneşi,
 //   gece: projektörlü canlı akış sahnesi) aynen korunur.
@@ -407,7 +414,10 @@ function pitch3dVenueNorm(v,day){
   const ok=(x,arr,def)=>arr.indexOf(x)>=0?x:def;
   if(!v||typeof v!=="object") return {size:"classic",grass:"vert",tint:0,light:day?"noon":"night",custom:false};
   return {size:ok(v.size,["small","mid","big"],"classic"),grass:ok(v.grass,["vert","horiz","check"],"vert"),
-    tint:Math.max(-1,Math.min(1,Number(v.tint)||0)),light:ok(v.light,["noon","sunset","night"],day?"noon":"night"),custom:true};
+    tint:Math.max(-1,Math.min(1,Number(v.tint)||0)),light:ok(v.light,["noon","sunset","night"],day?"noon":"night"),custom:true,
+    // Deplasman stadyumu: ev sahibi renkleri (tribün/koltuk/taraftar/pano) + çevre (kasaba | şehir silüeti)
+    away:!!v.away,hostCol:v.away&&v.hostCol&&Number.isFinite(v.hostCol.p)?v.hostCol:null,
+    ourCol:v.away&&v.ourCol&&Number.isFinite(v.ourCol.p)?v.ourCol:null,scenery:v.away?ok(v.scenery,["town","city"],""):""};
 }
 // Gece gök kubbesi (ufuk gradyanı, vertex rengi; fog'dan etkilenmez)
 function pitch3dNightSky(THREE){
@@ -499,12 +509,12 @@ function createPitch3DScene(THREE,container,opts){
       scene.fog=new THREE.Fog(LT==="sunset"?PITCH3D_SUNSET_FOG:DAY3D_FOG,PITCH3D_FOG_FAR_OFF,PITCH3D_FOG_FAR_OFF*2);
     }
     // Çevre peyzajı (landscape3d.js): stadyum dışı zemin, duvar, binalar, ağaçlar, tepeler → ufukta boşluk yok
-    scene.add(buildLandscape3D(THREE,LT));
+    scene.add(buildLandscape3D(THREE,LT,VEN.scenery));
     const groups={pitch:buildPitch3DMeshes(THREE,renderer.capabilities&&renderer.capabilities.getMaxAnisotropy?renderer.capabilities.getMaxAnisotropy():1,day,VEN),
       players:new THREE.Group(),ball:new THREE.Group(),fx:new THREE.Group()};
     Object.keys(groups).forEach(k=>{groups[k].name=k;scene.add(groups[k]);});
     // Stadyum (tribün + taraftar + projektör + pano + kulübe); sahne ile birlikte temizlenir
-    const stadium=buildStadium3D(THREE,{day,size:VEN.size,flood:LT==="night",isAlive:()=>!disposed,
+    const stadium=buildStadium3D(THREE,{day,size:VEN.size,flood:LT==="night",away:!!VEN.away,hostCol:VEN.hostCol,ourCol:VEN.ourCol,isAlive:()=>!disposed,
       onAsset:()=>{ if(!disposed) renderOnce(); }});   // hazır model geldi: duraklatılmış sahneyi yenile
     groups.pitch.add(stadium.group);
 

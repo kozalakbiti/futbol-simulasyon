@@ -429,7 +429,9 @@ function MatchOverlay({fixture,coachBonus,tacticBonus=0,myStr=74,squad=[],lineup
   //   ve stadyum/çim/ışık varyasyonu (ev sahibi gücü + maç hash'i). Maç boyunca sabit.
   const kit3d=React.useMemo(()=>typeof actors3dKitColors==="function"?actors3dKitColors(clubName,fixture.opp,!!fixture.home):null,[clubName,fixture.opp,fixture.home]);
   const kitCss3d=React.useMemo(()=>{ if(!kit3d) return null; const c=(h)=>"#"+("000000"+(h>>>0).toString(16)).slice(-6); return {me:c(kit3d.home),opp:c(kit3d.away)}; },[kit3d]);
-  const venue3d=React.useMemo(()=>typeof pitch3dVenue==="function"?pitch3dVenue({homeName:fixture.home?clubName:fixture.opp,homeStr:fixture.home?myStr:fixture.str,comp:fixture.comp,week:fixture.w,opp:fixture.opp}):null,[clubName,fixture.opp,fixture.home,fixture.comp,fixture.w,fixture.str,myStr]);
+  const venue3d=React.useMemo(()=>typeof pitch3dVenue==="function"?pitch3dVenue({homeName:fixture.home?clubName:fixture.opp,homeStr:fixture.home?myStr:fixture.str,comp:fixture.comp,week:fixture.w,opp:fixture.opp,
+    // Deplasman: ev sahibi (rakip) forma renkleri tribün/taraftar/panoya, bizimkiler deplasman taraftarına
+    away:!fixture.home,hostCol:kit3d?{p:kit3d.away,s:kit3d.awayShorts}:null,ourCol:kit3d?{p:kit3d.home,s:kit3d.homeShorts}:null}):null,[clubName,fixture.opp,fixture.home,fixture.comp,fixture.w,fixture.str,myStr,kit3d]);
   const moment3dMates=React.useMemo(()=>(lineup.length>0?lineup.map(i=>squad[i]):squad.slice(0,11)).filter(Boolean),[lineup,squad]);
   // 3D sahne denetleyicisi bu ref'i her karede okur (React state'i karede güncellenmez)
   const live3dRef=useRef(null);

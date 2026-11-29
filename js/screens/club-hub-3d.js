@@ -462,13 +462,14 @@ function hubFit(THREE,g,size){
   return g;
 }
 
-function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName="",onNavigate=()=>{}}){
+function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName="",paused=false,onNavigate=()=>{}}){
   const mode=useThemeMode();
   const light=mode==="light";
   const hostRef=useRef(null);
   const badgeRefs=useRef({});
   const apiRef=useRef(null);           // sahne ile iletişim: focus(id), applyTone(light)
   const clubRef=useRef(clubName); clubRef.current=clubName;
+  const pausedRef=useRef(paused); pausedRef.current=paused;   // 3D maç / modal açık → render döngüsü durur
   const [sel,setSel]=useState(null);
   const [ready,setReady]=useState(false);
   const [failed,setFailed]=useState(false);
@@ -1042,8 +1043,12 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
       // Örnek rengi HER ZAMAN yazılır (tint yoksa beyaz): r128 program önbelleği malzeme başınadır ve
       // instanceColor'lı/instanceColor'sız iki InstancedMesh aynı malzemeyi paylaşırsa ikincisinde render
       // istisna fırlatır (null instanceColor) → karenin geri kalanı çizilmez. Atlas malzemesi ev/çit/ağaçta ortak.
+      // Kırpma küresi için hafif geometri sarmalayıcı: aynı BufferAttribute nesneleri paylaşılır (geo.clone() köşe
+      // dizilerini kopyalar → her kova için ayrı CPU/GPU tamponu). WebGL tamponu attribute başına bir kez yüklenir.
+      const shareGeo=src=>{ const g=new THREE.BufferGeometry(); if(src.index) g.setIndex(src.index);
+        Object.keys(src.attributes).forEach(k=>g.setAttribute(k,src.attributes[k])); src.groups.forEach(gr=>g.addGroup(gr.start,gr.count,gr.materialIndex)); return g; };
       const inst=(geo,mat,pts,o={})=>{ if(!pts.length) return null;
-        const g=o.cull?geo.clone():geo, im=new THREE.InstancedMesh(g,mat,pts.length), bb=new THREE.Box3(), tb=new THREE.Box3();
+        const g=o.cull?shareGeo(geo):geo, im=new THREE.InstancedMesh(g,mat,pts.length), bb=new THREE.Box3(), tb=new THREE.Box3();
         if(o.cull&&!geo.boundingBox) geo.computeBoundingBox();
         pts.forEach((pt,i)=>{ _q.setFromAxisAngle(_up,pt[3]); _s.setScalar(pt[2]); _p.set(pt[0],0,pt[1]); _m.compose(_p,_q,_s); im.setMatrixAt(i,_m);
           if(o.cull){ tb.copy(geo.boundingBox).applyMatrix4(_m); bb.union(tb); }
@@ -1271,8 +1276,9 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
       if(ro) ro.observe(host); else window.addEventListener("resize",resize);
       resize();
 
+      const lastCam=new Float32Array(16); let lastBW=-1, lastBH=-1;
       const loop=(now)=>{
-        if(disposed) return;
+        if(disposed||pausedRef.current){ raf=0; return; }
         raf=requestAnimationFrame(loop);
         const dt=Math.min(0.05,(now-last)/1000); last=now; frame++;
         // 30 fps yeterli (kamera geçişi dahil yumuşak); mobil pil/ısı için yarım hız
@@ -1300,6 +1306,10 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
         dirty=false;
         // Yüzen rozetler: 3D çapa → ekran
         const w=host.clientWidth,h=host.clientHeight;
+        const cm=camera.matrixWorld.elements; let same=w===lastBW&&h===lastBH&&HUB_FACILITIES.every(f=>badgeRefs.current[f.id]);
+        for(let i=0;i<16&&same;i++) same=Math.abs(cm[i]-lastCam[i])<1e-5;
+        if(same) return;                                                  // kamera durağan → rozet konumları aynı
+        lastCam.set(cm); lastBW=w; lastBH=h;
         HUB_FACILITIES.forEach(f=>{
           const el=badgeRefs.current[f.id]; if(!el) return;
           v3.set(f.pos[0],f.bh,f.pos[2]).project(camera);
@@ -1310,7 +1320,7 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
       };
       // Merkez sekmesi görünmüyorsa (sekme gizli / ekran dışı) döngü tamamen durur
       let onScreen=true;
-      const start=()=>{ if(!raf&&!disposed&&onScreen&&!document.hidden){ last=performance.now(); raf=requestAnimationFrame(loop); } };
+      const start=()=>{ if(!raf&&!disposed&&onScreen&&!document.hidden&&!pausedRef.current){ last=performance.now(); raf=requestAnimationFrame(loop); } };
       const stop=()=>{ if(raf){ cancelAnimationFrame(raf); raf=0; } };
       const onVis=()=>{ if(document.hidden) stop(); else start(); };
       document.addEventListener("visibilitychange",onVis);
@@ -1318,7 +1328,7 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
       if(io) io.observe(host);
 
       focus(null); sph.az=tsph.az; sph.el=tsph.el; sph.d=tsph.d; camLook.copy(tgtLook);
-      apiRef.current={focus,applyTone,sel:null};
+      apiRef.current={focus,applyTone,sel:null,setPaused:p=>{ if(p) stop(); else start(); }};
       applyTone(isLightTheme());
       shadowDirty();
       start();
@@ -1361,6 +1371,8 @@ function ClubHub3D({squad=[],youth=[],season,fans,rep,transferBudget=0,clubName=
 
   // Tema değişimi → sahne tonu
   useEffect(()=>{ if(apiRef.current) apiRef.current.applyTone(light); },[light,ready]);
+  // 3D maç / modal açılınca kampüs render döngüsü duraklar, kapanınca devam eder
+  useEffect(()=>{ if(apiRef.current&&apiRef.current.setPaused) apiRef.current.setPaused(paused); },[paused,ready]);
   // Seçim → kamera odak
   useEffect(()=>{ if(apiRef.current){ apiRef.current.sel=sel; apiRef.current.focus(sel); } },[sel,ready]);
 

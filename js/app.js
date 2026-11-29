@@ -4135,7 +4135,7 @@ function App(){
           {/* Kulüp bölümü sekmeleri: Yönetim & Mağaza (Finans) · Stadyum (İlişkiler & Basın) */}
           <ClubSectionTabs page={page} onPick={(p)=>{setPage(p);setDigerOpen(false);}}/>
           {page==="diger" ? <PageDigerMenu onSelect={(p)=>{setPage(p);setDigerOpen(false);}} currentPage={page}/>
-            : page==="merkez"     ? <ClubHub3D squad={squad} youth={youth} season={season} fans={fans} rep={rep} transferBudget={transferBudget} clubName={clubName} onNavigate={(p)=>{setPage(p);setDigerOpen(false);}}/>
+            : page==="merkez"     ? <ClubHub3D squad={squad} youth={youth} season={season} fans={fans} rep={rep} transferBudget={transferBudget} clubName={clubName} paused={!!(matchOverlay||preMatch||postMatchBasin||activeOffer)} onNavigate={(p)=>{setPage(p);setDigerOpen(false);}}/>
             : page==="home"       ? <PageHome season={season} clubName={clubName} activeScenario={activeScenario} squad={squad} careerStats={careerStats} db={db}/>
             : page==="kadro"      ? <PageKadro squad={squad} onSelectPlayer={setSelectedPlayer} clubName={clubName}/>
             : page==="fikstur"    ? <PageFikstur season={season} clubName={clubName}/>

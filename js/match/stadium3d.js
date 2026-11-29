@@ -63,7 +63,20 @@ function buildStadium3D(THREE,o){
   const flood=o&&o.flood!=null?!!o.flood:!day;
   const roofed=SZ!=="small";
   const TIER_LIFT=2.6;            // büyük stadyum: üst kat basamakları bu kadar yukarıda (kat arası bant)
-  const FAN=day?STADIUM3D_FAN_COLS_DAY:STADIUM3D_FAN_COLS;
+  // DEPLASMAN (o.away + o.hostCol {p,s}): tribün basamakları/koltuk deseni, kat bandı, pankartlar, ev sahibi
+  //   taraftarı ve reklam panoları ev sahibi kulübün renklerine döner; deplasman taraftarı bizim renklerimizle.
+  //   Ev sahibi maçında (away yok) eski görünüm aynen kalır.
+  const AW=!!(o&&o.away&&o.hostCol&&Number.isFinite(o.hostCol.p));
+  const HP=AW?o.hostCol.p:0, HS=AW&&Number.isFinite(o.hostCol.s)?o.hostCol.s:0xf2f2f2;
+  const mixHex=(a,b,t)=>{ const c=(sh)=>Math.round(((a>>sh)&255)*(1-t)+((b>>sh)&255)*t); return (c(16)<<16)|(c(8)<<8)|c(0); };
+  const lumHex=(h)=>(0.299*((h>>16)&255)+0.587*((h>>8)&255)+0.114*(h&255))/255;
+  const cssHex=(h)=>"#"+("000000"+(h>>>0).toString(16)).slice(-6);
+  const FAN0=day?STADIUM3D_FAN_COLS_DAY:STADIUM3D_FAN_COLS;
+  const fanPal=(c)=>[c.p,c.p,stadium3dShade(c.p,0.75),Number.isFinite(c.s)?c.s:0xf2f2f2,c.p,mixHex(c.p,0xffffff,0.25)];
+  const FAN=AW?Object.assign({},FAN0,{away:fanPal(o.hostCol)},o.ourCol&&Number.isFinite(o.ourCol.p)?{home:fanPal(o.ourCol)}:{}):FAN0;
+  // Koltuk deseni: ev sahibi ana renk, her 4. sırada ikincil renk (betonla karışık → doğal ton)
+  const seatHex=(r,conc)=>mixHex(conc,r%4===2?HS:HP,day?0.55:0.4);
+  const BAND=AW?stadium3dShade(HP,0.78):0x1d2633;
   const D=PITCH3D_DIM, L=D.halfLen, H=D.halfWid;
   const group=new THREE.Group(); group.name="stadium";
   const owned={geos:[],mats:[],texs:[]};
@@ -90,7 +103,7 @@ function buildStadium3D(THREE,o){
   ];
   const rowsBy=(day?ROWS_DAY:ROWS_NIGHT)[SZ];
   const sections=rowsBy?sections0.map((s,i)=>Object.assign({},s,{rows:rowsBy[i]})):sections0;
-  const tierOf=(s)=>SZ==="big"?Math.round(s.rows*0.5):1e9;   // üst katın ilk sırası
+  const tierOf=(s)=>SZ==="big"||(AW&&SZ==="mid")?Math.round(s.rows*0.5):1e9;   // deplasman orta: iki katlı   // üst katın ilk sırası
   const roofQuads=[];   // gündüz çatıları (uv'li dörtgenler → tek mesh)
   const roofLamps=[];   // gündüz çatı altı lambaları (tek mesh)
   const risers=[];      // gündüz basamak alınları (seyirci dokusu, tek mesh)
@@ -104,11 +117,17 @@ function buildStadium3D(THREE,o){
       // Büyük stadyum kat arası: üst katın ön yüzünde koyu bant (iki kat net okunur)
       if(r===tierOf(s)){
         const bh=TIER_LIFT+0.2, by=top-RISE-bh/2+0.1, bo=off-TREAD/2+0.12;
-        if(s.axis==="z") standParts.push({g:box(s.len,bh,0.3,0,by,s.sign*bo),c:0x1d2633});
-        else standParts.push({g:box(0.3,bh,s.len,s.sign*bo,by,0),c:0x1d2633});
+        if(s.axis==="z") standParts.push({g:box(s.len,bh,0.3,0,by,s.sign*bo),c:BAND});
+        else standParts.push({g:box(0.3,bh,s.len,s.sign*bo,by,0),c:BAND});
+        // Dev arena (deplasman): kat bandında ev sahibi renklerinde taraftar pankartları
+        if(AW&&SZ==="big") for(let u=-s.len/2+5,j=0;u<s.len/2-4;u+=8.5,j++){
+          const bw=4.2+(j%3)*0.9, bc=j%2?HS:mixHex(HP,0xffffff,0.12), bz=s.sign*(bo-0.22);
+          standParts.push({g:s.axis==="z"?box(bw,bh*0.82,0.08,u,by,bz):box(0.08,bh*0.82,bw,bz,by,u),c:bc});
+        }
       }
       // Gündüz: beton basamak; çatı altında arka sıralara doğru koyulaşır (fake AO, vertex rengi)
-      const shade=day?stadium3dShade(r%2?0x8e949c:0x9ea4ab,1-0.42*Math.pow(r/Math.max(1,s.rows-1),1.3)):(r%2?0x2a3644:0x313f4f);
+      const conc=day?(r%2?0x8e949c:0x9ea4ab):(r%2?0x2a3644:0x313f4f);
+      const shade=day?stadium3dShade(AW?seatHex(r,conc):conc,1-0.42*Math.pow(r/Math.max(1,s.rows-1),1.3)):(AW?seatHex(r,conc):conc);
       if(day) risers.push({s,r,top,off});
       // Basamak: zeminden basamak üstüne dolu blok
       if(s.axis==="z") standParts.push({g:box(s.len,top,TREAD,0,top/2,s.sign*off),c:shade});
@@ -118,7 +137,7 @@ function buildStadium3D(THREE,o){
       for(let k=0;k<n;k++){
         const u=(k-(n-1)/2)*SEAT+(rand()-0.5)*0.12;
         if(Math.abs(u)<1.2&&r>s.rows-4) continue; // merdiven boşluğu (üst sıralar)
-        if(day&&r>=9&&rand()<0.38) continue;       // gündüz üst sıralar seyrek (çizim yükü sınırlı, doğal boşluklar)
+        if(day&&r>=9&&rand()<(AW&&SZ==="big"?0.14:0.38)) continue;   // gündüz üst sıralar seyrek (dev arena deplasmanda dolu)
         if(s.axis==="z") seats.push({x:u,y:top,z:s.sign*off,ry:s.sign<0?0:Math.PI,sec:si,row:r,col:k});
         else seats.push({x:s.sign*off,y:top,z:u,ry:s.sign<0?Math.PI/2:-Math.PI/2,sec:si,row:r,col:k});
       }
@@ -192,6 +211,9 @@ function buildStadium3D(THREE,o){
       const hw=hTop+5.5;   // köşe arka duvarı (çatı hizası)
       standParts.push({g:box(30,hw,1.2,sx*(L+20),hw/2,sz*(H+30)),c:0x8b4a3c});
       standParts.push({g:box(1.2,hw,26,sx*(L+34),hw/2,sz*(H+18)),c:0x8b4a3c});
+      // Deplasman dev arena: köşeler de çatıyla örtülü → tam çevreleyen modern çatı halkası
+      if(AW){ const yR=hTop+6.6, x0=sx*(L+4), x1=sx*(L+38), z0=sz*(H+4), z1=sz*(H+34);
+        roofQuads.push({a:[x0,yR,z0],b:[x1,yR-1.6,z0],c:[x1,yR-1.6,z1],d:[x0,yR,z1],len:34,dep:30}); }
     }));
   }
 
@@ -199,7 +221,7 @@ function buildStadium3D(THREE,o){
   const towers=[[-74,-(H+26)],[74,-(H+26)],[-78,H+30],[78,H+30]];
   const lampFaces=[], glowPts=[];
   // Projektör kuleleri: gece maçı (flood). Büyük stadyumda kule yok: çatı altı lambaları aydınlatır
-  if(flood&&!(day&&SZ==="big")) towers.forEach(([x,z])=>{   // gündüz: projektör yok
+  if((flood||AW&&SZ==="mid")&&!(day&&SZ==="big")) towers.forEach(([x,z])=>{   // gündüz: projektör yok (deplasman orta: köşe direkleri)
     const hgt=40;
     const pole=new THREE.CylinderGeometry(0.45,0.8,hgt,8); pole.translate(x,hgt/2,z);
     standParts.push({g:pole,c:0x4b5563});
@@ -365,11 +387,15 @@ function buildStadium3D(THREE,o){
   }
 
   // ── Reklam panoları (LED: doku yavaşça kayar) ──
+  // Deplasman panoları: aynı kurgusal markalar, zemin ev sahibi ana/ikincil renginde, yazı kontrastlı
+  const BR_DAY=AW?STADIUM3D_BRANDS_DAY.map(([n,,,,em],i)=>{ const bg=i%2?HS:HP, fg=lumHex(bg)>0.6?"#10131a":"#ffffff";
+    return [n,cssHex(bg),cssHex(stadium3dShade(bg,0.74)),fg,em]; }):STADIUM3D_BRANDS_DAY;
+  const BR_NIGHT=AW?STADIUM3D_BRANDS.map(([n],i)=>{ const bg=i%2?HS:HP; return [n,cssHex(bg),lumHex(bg)>0.6?"#10131a":"#ffffff"]; }):STADIUM3D_BRANDS;
   const adTex=(()=>{
     const cv=document.createElement("canvas"); cv.width=day?2048:1024; cv.height=day?128:64;
     const ctx=cv.getContext("2d");
     if(ctx&&day){
-      const w=cv.width/STADIUM3D_BRANDS_DAY.length, h=cv.height;
+      const w=cv.width/BR_DAY.length, h=cv.height;
       // Amblem (kurgusal, basit geometrik): merkez (x,y), yarıçap r, renk fg
       const emblem=(kind,x,y,r,fg)=>{
         ctx.save(); ctx.fillStyle=fg; ctx.strokeStyle=fg; ctx.lineWidth=r*0.3; ctx.beginPath();
@@ -381,7 +407,7 @@ function buildStadium3D(THREE,o){
           ctx.lineTo(x-r*0.7,y+r*0.8); ctx.lineTo(x,y); ctx.closePath(); ctx.fill(); }
         ctx.restore();
       };
-      STADIUM3D_BRANDS_DAY.forEach(([name,c1,c2,fg,em],i)=>{
+      BR_DAY.forEach(([name,c1,c2,fg,em],i)=>{
         const gr=ctx.createLinearGradient(i*w,0,i*w,h); gr.addColorStop(0,c1); gr.addColorStop(1,c2);
         ctx.fillStyle=gr; ctx.fillRect(i*w,0,w,h);
         ctx.fillStyle="rgba(255,255,255,.22)"; ctx.fillRect(i*w,0,w,h*0.12);           // üst parlama şeridi
@@ -396,8 +422,8 @@ function buildStadium3D(THREE,o){
         ctx.fillStyle=fg; ctx.fillText(name,x0+er*2+gap,h/2+4,tw);
       });
     } else if(ctx){
-      const w=cv.width/STADIUM3D_BRANDS.length;
-      STADIUM3D_BRANDS.forEach(([name,bg,fg],i)=>{
+      const w=cv.width/BR_NIGHT.length;
+      BR_NIGHT.forEach(([name,bg,fg],i)=>{
         ctx.fillStyle=bg; ctx.fillRect(i*w,0,w,64);
         ctx.fillStyle=fg; ctx.font="bold 30px sans-serif"; ctx.textAlign="center"; ctx.textBaseline="middle";
         ctx.fillText(name,i*w+w/2,34,w-12);
