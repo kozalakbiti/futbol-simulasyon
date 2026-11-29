@@ -39,7 +39,7 @@ function PageItibar({rep,league}){
           <div style={{width:pts+"%",height:"100%",background:`linear-gradient(90deg,${col}88,${col})`,borderRadius:6}}/>
         </div>
         <div style={{display:"flex",justifyContent:"space-between",fontSize:".42rem",color:C.dmr}}>
-          <span>0</span><span>40</span><span>60</span><span>80</span><span>100</span>
+          <span>0</span><span>25</span><span>50</span><span>75</span><span>100</span>
         </div>
       </div>
       {/* Lig bilgisi kartı */}

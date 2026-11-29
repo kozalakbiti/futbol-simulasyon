@@ -5,12 +5,13 @@
 // ══════════════════════════════════════════════════════════
 // TUTORIAL / REHBER — onboarding sonrası oyun rehberi
 // ══════════════════════════════════════════════════════════
+// desc: kısa giriş · pts: madde listesi (güncel mekaniklerle senkron) · tip: ipucu
 const TUTORIAL_STEPS=[
   {
     icon:"🏠",
     title:"Ana Sayfa — Lig Tablosu",
     desc:"Ana sayfada bulunduğun ligin puan tablosunu ve diğer ligleri görebilirsin. Sıralamana, form durumuna ve rakip güçlere buradan bakabilirsin.",
-    tip:"💡 Sekmelere tıklayarak Premier Lig, La Liga gibi dünya liglerini de takip edebilirsin.",
+    tip:"💡 Sekmelere tıklayarak diğer Avrupa liglerini de takip edebilirsin.",
     highlight:"home",
     img:"📊"
   },
@@ -23,44 +24,114 @@ const TUTORIAL_STEPS=[
     img:"📅"
   },
   {
+    icon:"🧠",
+    title:"Taktik — Risk & Ödül",
+    desc:"Her taktik seçeneğinin bir artısı ve bir eksisi var; hiçbiri bedava değil.",
+    pts:[
+      "Güçler, sahaya süreceğin ilk 11'den hesaplanır (mevki uyumu, sakatlık, moral dahil).",
+      "Ör. yüksek pres top kazanır ama kondisyon yakar; ofansif hat gol getirir, arkada boşluk bırakır.",
+      "Hatlar arası uyumsuzluk ceza getirir; teknik direktör tahmini kazanma oranını gerçekçi gösterir.",
+    ],
+    tip:"💡 Güçlü rakibe karşı riskli taktik, zayıf rakibe karşı dengeli oyun genelde daha güvenli.",
+    highlight:"formasyon",
+    img:"♟️"
+  },
+  {
     icon:"▶️",
-    title:"Maç Oynamak",
-    desc:"Ana sayfada 'OYNA' butonuna bas. Maç simülasyonu sırasında golcü atamalarını, kartları ve sonucu canlı izleyebilirsin.",
-    tip:"💡 Kadronun OVR ortalaması ne kadar yüksekse galip gelme ihtimalin o kadar artar.",
+    title:"Maç & 3D Kilit Anlar",
+    desc:"Maç simülasyonunda skor; ilk 11 OVR farkı ve taktik etkisine göre şekillenir. Kilit anlarda kontrol sende.",
+    pts:[
+      "3D kilit anda pas/şut çizgisini parmağınla çek; çekiş uzunluğu güç, yan sapma falsodur.",
+      "Oyuncunun OVR'si hızını, şut gücünü, falso sertliğini ve pas/şut isabetini belirler.",
+      "Rakip kalecinin OVR'si refleksini ve uzanma mesafesini etkiler.",
+      "Topu kaptırırsan birkaç saniye pres yapıp geri kazanabilirsin; arkadaşların ofsayt çizgisine dikkat eder.",
+      "Hız seçeneklerinden ⚡ Hızlı ile maçı çabuk simüle edebilirsin.",
+    ],
+    tip:"💡 Yüksek OVR'li oyuncuyla şut çek; düşük OVR'de sapma artar.",
     highlight:"home",
     img:"⚽"
   },
   {
     icon:"👥",
     title:"Kadro Yönetimi",
-    desc:"Kadro sekmesinde oyuncularını görebilir, satışa çıkarabilir, formasyonunu ayarlayabilirsin. 11'lini seçerek maç gücünü optimize et.",
+    desc:"Kadro sekmesinde oyuncularını görebilir, transfer listesine koyabilir, formasyonunu ayarlayabilirsin. Kadro en fazla 32 oyuncu olabilir.",
     tip:"💡 Her pozisyon için en az 1-2 yedek bulundur. Sakatlanma ve kart cezası riskini göz önünde bulundur.",
     highlight:"kadro",
     img:"👥"
   },
   {
     icon:"🔄",
-    title:"Transfer Sistemi",
-    desc:"Transfer sekmesinde 700+ oyuncu arasından alım yapabilirsin. Transfer penceresi (Ağustos–Eylül ve Ocak) açıkken alım-satım yapabilirsin.",
-    tip:"💡 Serbest oyuncuları her zaman transfer edebilirsin — bonservis ödemeden!",
+    title:"Transfer & Müzakere",
+    desc:"Transfer penceresi Ağustos–Eylül ve Ocak'ta açılır. Pencere dışında imzalanan oyuncu, pencere açılınca kadroya katılır.",
+    pts:[
+      "Kabul olasılığı (ŞNS) kulüp itibarına, oyuncunun OVR/potansiyeline ve mevcut kulübüne göre değişir; düşük itibarla yıldız almak çok zordur.",
+      "Bonservis, maaş ve sözleşme yılı sürgüleriyle teklifi yükselttikçe şans canlı olarak artar.",
+      "Ajan karşı teklif yapabilir; birkaç tur pazarlık hakkın var.",
+      "Serbest oyuncular bonservissiz gelir ve çok daha kolay ikna olur.",
+      "Wonderkid'ler (genç, yüksek potansiyel) düşük/orta itibarlı kulüplere gitmek istemez.",
+    ],
+    tip:"💡 Serbest oyuncular bütçeyi korumanın en iyi yolu!",
     highlight:"transfer",
     img:"🔄"
   },
   {
     icon:"💰",
     title:"Bütçe & Finans",
-    desc:"Bütçeni akıllıca yönet. Her transfer bonservis + yıllık maaş gerektiriyor. Maç gelirleri (stadyum, yayın, sponsorluk) haftalık bütçene eklenir.",
+    desc:"Transfer bütçesi, bonservis ödemelerinin yapıldığı kasadır; tüm ekranlarda aynı değer görünür.",
+    pts:[
+      "Bonservis kullanılabilir transfer bütçesini aşıyorsa teklif gönderilemez — bütçe transferle eksiye düşmez.",
+      "Oyuncu satış geliri tamamen transfer bütçesine eklenir.",
+      "Stadyum, yayın, sponsorluk ve kupa primleri gelir olarak bütçeye girer; maaşlar sezon başında kesilir.",
+      "Bütçe iki sezon üst üste ekside kalırsa transfer yasağı ve itibar cezası gelir.",
+    ],
     tip:"💡 Değeri düşük ama potansiyeli yüksek genç oyuncular al, geliştir, sat!",
     highlight:"finans",
     img:"💸"
   },
   {
     icon:"⭐",
-    title:"İtibar & Yükseliş",
-    desc:"Güçlü rakipleri yenip, kaliteli transferler yaparak itibarını artırırsın. Yüksek itibar = daha iyi oyuncuları transfer edebilirsin.",
-    tip:"💡 TFF 1. Lig'de ilk 3'e gir ve Elit Lig'e yüksel! Oradan Avrupa kapıları açılır.",
+    title:"İtibar Sistemi",
+    desc:"Sıradan lig maçları, hazırlık maçları ve transferler itibarı DEĞİŞTİRMEZ (0 puan). Puan yalnızca şunlardan gelir:",
+    pts:[
+      "Derbi: galibiyet +2 · mağlubiyet −3 · beraberlik 0.",
+      "Avrupa kupaları (ASK 1× · AL ½× · KL ⅓×): lig aşaması maçları (ASK ±2), eleme turu geçme/elenme (ASK ±4), çeyrek final +6, yarı final +12, şampiyonluk +24.",
+      "Sezon sonu lig derecesi: 1. +8 · 2. +6 · 3. +4.",
+      "Ulusal kupa finali: şampiyon +4 · finalist +2.",
+      "Zorluk kademesi: 70+ itibarda kazanılan (+) puan yarıya iner; 85+ itibarda kaybedilen (−) puan 1.5× artar.",
+    ],
+    tip:"💡 1. Lig'de ilk 3'e gir ve Elit Lig'e yüksel! Oradan Avrupa kapıları açılır.",
     highlight:"home",
     img:"🏆"
+  },
+  {
+    icon:"🇪🇺",
+    title:"Avrupa Kupaları — Swiss Model",
+    desc:"ASK, AL ve KL; her biri 36 takımlı tek bir lig aşamasıyla oynanır.",
+    pts:[
+      "Takımlar güçlerine göre torbalara ayrılır; her takım farklı rakiplerle oynar (ASK/AL 8, KL 6 maç).",
+      "Lig aşamasında 1–8 doğrudan Son 16'ya, 9–24 Şubat'ta çift maçlı Play-Off'a gider; 25–36 elenir.",
+      "Sonra Son 16, Çeyrek ve Yarı Final çift maç; final tek maçtır.",
+      "Simülasyonda her kulüp gerçek ilk 11 gücüyle oynar; lig bonusu yoktur, Avrupa devleri ağırlığını koyar.",
+    ],
+    tip:"💡 Elit Lig'de 1–2. sıra ASK, 3–4. AL, 5. KL biletidir.",
+    highlight:"home",
+    img:"🏆"
+  },
+  {
+    icon:"🏟️",
+    title:"3D Kulüp Kampüsü",
+    desc:"Merkez ekranındaki 3D kampüste bir binaya dokun; özet bilgi ve ilgili sayfaya kısayol açılır.",
+    pts:[
+      "🏟️ Stadyum: seyirci, taraftar mutluluğu, finans & stadyum.",
+      "🏢 Yönetim & Mağaza: itibar, taraftar güveni, transfer bütçesi, transfer ve ilişkiler.",
+      "⚽ Antrenman Sahası: kadro, kondisyon, sonraki rakip; antrenman ve formasyon.",
+      "🏃 Fitness & Kondisyon: yorgun oyuncular ve kondisyon antrenmanı.",
+      "🏥 Sağlık Merkezi: sakat oyuncular ve iyileşme durumu.",
+      "🌟 Altyapı Akademisi: genç oyuncular, en yüksek potansiyel.",
+    ],
+    tip:"💡 Kampüsü döndürüp yakınlaştırabilirsin.",
+    highlight:"merkez",
+    img:"🏟️"
   },
   {
     icon:"💾",
@@ -77,6 +148,20 @@ function TutorialOverlay({onClose,clubName}){
   const cur=TUTORIAL_STEPS[step];
   const total=TUTORIAL_STEPS.length;
   const isLast=step===total-1;
+  // Tema uyumlu yüksek kontrast renkler (Gündüz / Gece)
+  const lt=isLightTheme();
+  const T={
+    title:lt?"#0b1220":"#f3f7ff",
+    body:lt?"#1e293b":"#d6e2f5",
+    step:lt?"#1d4ed8":"#7cc0ff",
+    tipBg:lt?"rgba(22,163,74,.10)":"rgba(46,204,113,.10)",
+    tipBrd:lt?"rgba(22,101,52,.35)":"rgba(46,204,113,.35)",
+    tipTx:lt?"#14532d":"#9ff0bf",
+    ptBg:lt?"rgba(15,23,42,.04)":"rgba(255,255,255,.04)",
+    ptBrd:lt?"rgba(15,23,42,.12)":"rgba(255,255,255,.10)",
+    bullet:lt?"#1d4ed8":"#4da6ff",
+    skip:lt?"#e2e8f0":"#c8d6ec",
+  };
 
   return(
     <div style={{
@@ -88,7 +173,7 @@ function TutorialOverlay({onClose,clubName}){
     }}>
       {/* Kart */}
       <div style={{
-        width:"100%",maxWidth:380,
+        width:"100%",maxWidth:400,maxHeight:"calc(100vh - 80px)",display:"flex",flexDirection:"column",
         background:C.gradCard,
         border:"1px solid rgba(36,133,255,.3)",
         borderRadius:18,overflow:"hidden",
@@ -102,7 +187,7 @@ function TutorialOverlay({onClose,clubName}){
 
         {/* Büyük icon alanı */}
         <div style={{
-          padding:"28px 0 16px",textAlign:"center",
+          padding:"20px 0 12px",textAlign:"center",flexShrink:0,
           background:"linear-gradient(180deg,rgba(36,133,255,.08) 0%,transparent 100%)"
         }}>
           <div style={{
@@ -116,30 +201,42 @@ function TutorialOverlay({onClose,clubName}){
         </div>
 
         {/* İçerik */}
-        <div style={{padding:"0 24px 20px"}}>
+        <div style={{padding:"0 24px 20px",overflowY:"auto",minHeight:0}}>
           {/* Adım sayacı */}
           <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:10}}>
-            <span style={{fontSize:".42rem",color:"rgba(36,133,255,.7)",letterSpacing:2,textTransform:"uppercase",fontWeight:700}}>
+            <span style={{fontSize:".44rem",color:T.step,letterSpacing:2,textTransform:"uppercase",fontWeight:800}}>
               ADIM {step+1} / {total}
             </span>
             <span style={{fontSize:".7rem"}}>{cur.icon}</span>
           </div>
 
-          <div style={{fontSize:".82rem",fontWeight:800,color:C.wh,marginBottom:10,lineHeight:1.3}}>
+          <div style={{fontSize:".84rem",fontWeight:800,color:T.title,marginBottom:10,lineHeight:1.3}}>
             {cur.title}
           </div>
 
-          <div style={{fontSize:".58rem",color:C.dim,lineHeight:1.75,marginBottom:14}}>
+          <div style={{fontSize:".58rem",color:T.body,lineHeight:1.7,marginBottom:cur.pts?8:14,fontWeight:500}}>
             {cur.desc}
           </div>
 
+          {/* Madde listesi (güncel mekanikler) */}
+          {cur.pts&&(
+            <div style={{background:T.ptBg,border:`1px solid ${T.ptBrd}`,borderRadius:8,padding:"8px 10px",marginBottom:12}}>
+              {cur.pts.map((t,i)=>(
+                <div key={i} style={{display:"flex",gap:6,fontSize:".52rem",color:T.body,lineHeight:1.55,marginBottom:i<cur.pts.length-1?5:0}}>
+                  <span style={{color:T.bullet,fontWeight:900,flexShrink:0}}>•</span>
+                  <span>{t}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
           {/* İpucu */}
           <div style={{
-            background:"rgba(46,204,113,.08)",
-            border:"1px solid rgba(46,204,113,.2)",
+            background:T.tipBg,
+            border:`1px solid ${T.tipBrd}`,
             borderRadius:8,padding:"9px 12px",marginBottom:20
           }}>
-            <div style={{fontSize:".54rem",color:"rgba(46,204,113,.9)",lineHeight:1.6}}>
+            <div style={{fontSize:".54rem",color:T.tipTx,lineHeight:1.6,fontWeight:600}}>
               {cur.tip}
             </div>
           </div>
@@ -162,7 +259,7 @@ function TutorialOverlay({onClose,clubName}){
                 flex:1,padding:"10px 0",borderRadius:10,
                 border:`1px solid ${C.brd}`,
                 background:C.surfaceHover,
-                color:C.dim,fontSize:".6rem",
+                color:T.body,fontSize:".6rem",fontWeight:600,
                 cursor:"pointer",fontFamily:"inherit"
               }}>← Geri</button>
             )}
@@ -190,7 +287,7 @@ function TutorialOverlay({onClose,clubName}){
       {/* Atla */}
       <button onClick={onClose} style={{
         marginTop:16,background:"none",border:"none",
-        color:C.dmr,fontSize:".5rem",
+        color:T.skip,fontSize:".52rem",fontWeight:600,
         cursor:"pointer",fontFamily:"inherit",letterSpacing:1
       }}>Rehberi Atla</button>
     </div>

@@ -4227,7 +4227,7 @@ function App(){
 
       {/* Gelen teklif bildirimi */}
       {incomingOffers.length>0&&!activeOffer&&(
-        <div style={{position:"fixed",bottom:toast?60:6,left:"50%",transform:"translateX(-50%)",
+        <div style={{position:"fixed",bottom:"calc(96px + env(safe-area-inset-bottom, 0px))",left:"50%",transform:"translateX(-50%)", // alt nav + haber bandının üstünde
           zIndex:200,display:"flex",alignItems:"center",gap:8,
           background:C.gradCard,
           border:`1px solid ${C.gd}`,borderRadius:6,padding:"7px 12px",
@@ -4246,7 +4246,7 @@ function App(){
               {incomingOffers[0].club} → {incomingOffers[0].player.n}
             </div>
             <div style={{fontSize:".52rem",color:C.dim}}>
-              {incomingOffers[0].offerVal>0?incomingOffers[0].offerVal+"M\u20ac":"Serbest"} · {incomingOffers[0].offerSal}K\u20ac/yıl
+              {incomingOffers[0].offerVal>0?incomingOffers[0].offerVal+"M€":"Serbest"} · {incomingOffers[0].offerSal}K€/yıl
             </div>
           </div>
           <button onClick={()=>setActiveOffer(incomingOffers[0])}
